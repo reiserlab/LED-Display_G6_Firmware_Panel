@@ -29,7 +29,12 @@ constexpr uint32_t kBankMask[kNumBanks] = {0x11111u, 0x22222u, 0x44444u, 0x88888
 // yellow-orange. Chosen from the 2026-10-06 arena bench so violet, blue and
 // green emit equal photons and yellow about half. Sum 44.9 µs ~ the legacy
 // 45 µs row (GS2 weight 15 x 3.0 µs).
-constexpr uint16_t kDefaultWindowNs[kNumBanks] = {4200, 5500, 12700, 22500};
+// BANK_WINDOWS_NS overrides the table at build time for a panel set with other
+// LEDs, e.g. -DBANK_WINDOWS_NS=7700,9900,16100,11300 (bench builds).
+#ifndef BANK_WINDOWS_NS
+#define BANK_WINDOWS_NS 4200, 5500, 12700, 22500
+#endif
+constexpr uint16_t kDefaultWindowNs[kNumBanks] = {BANK_WINDOWS_NS};
 
 // Table limits. One window may take a whole legacy row (45 µs); the four
 // together may not exceed 48 µs so a 20-row frame still fits the 1 ms
