@@ -31,6 +31,26 @@ void panel_spi_clear_confirmation();
 // Copy the currently-armed 3-byte CIPO confirmation (tx_buf_[0..2]) for the
 // SPI_DIAG heartbeat, so the intended reply can be compared against the wire.
 void panel_spi_debug_tx(uint8_t out[3]);
+// Missed-CS-pulse instrumentation (see CS_MISS_FIX in panel_spi_custom.cpp).
+uint32_t panel_spi_debug_latch_catches();
+uint32_t panel_spi_debug_blips_ignored();
+uint32_t panel_spi_debug_test_pulses();
+// Stale TX bytes found before queuing / flushed (see TX_FLUSH_FIX).
+uint32_t panel_spi_debug_tx_stale();
+uint32_t panel_spi_debug_tx_flushes();
+#if defined(CS_LATCH_BENCH) && CS_LATCH_BENCH
+// Self-generated bus activity from a timer interrupt. Drives bus lines: lone
+// panel only. kind 0 = clockless CS pulse, 1 = hidden 5-byte block, 2 = 5-byte
+// block that the level poll can see.
+void panel_spi_debug_inject(uint32_t delay_us, uint8_t kind);
+// Scripted query / reply-read exchanges on the panel's own pins, with CIPO
+// captured. `deficit` = bytes the second reply read stops short of 24.
+#define PANEL_SPI_SCRIPT_CAPS 5
+#define PANEL_SPI_SCRIPT_CAP_LEN 40
+void panel_spi_debug_script(uint8_t deficit);
+bool panel_spi_debug_script_busy();
+const uint8_t *panel_spi_debug_script_cap(int i, uint8_t *len);
+#endif
 #endif
 
 #endif

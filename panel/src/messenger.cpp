@@ -5,6 +5,7 @@
 #include "messenger.h"
 #include "panel_spi_custom.h"
 #include "isp.h"
+#include "diag.h"
 #include "display_scan_twopio.h"
 #include "predef_patterns.h"
 #include "predef_patterns_table.h"
@@ -13,6 +14,7 @@
 #include "protocol.h"
 #include <Streaming.h>
 #include <cstdio>
+#include <cstdlib>
 
 // S2.2: Display lives in main.cpp; we read frames_skipped_ for the heartbeat.
 extern Display display;
@@ -65,6 +67,7 @@ void diag_reset() {
     diag_parity_fail = diag_length_fail = diag_protocol_fail = diag_unknown_cmd = 0;
     diag_ring_head = diag_ring_count = 0;
     for (int i = 0; i < 256; i++) diag_cmd_hist[i] = 0;
+    Diag::reset_sample_timing();
     diag_psram_cmds = diag_psram_oor = 0;
     diag_psram_idx_min = 0xFFFF; diag_psram_idx_max = 0;
     for (uint16_t i = 0; i < psram_store::FRAME_COUNT; i++) diag_psram_idx_hist[i] = 0;
@@ -109,6 +112,24 @@ void diag_dump() {
     // per-row burst hit its completion-poll timeout and self-healed.
     diag_emit(b, snprintf(b, sizeof(b), "twopio_timeouts=%lu\r\n",
                           (unsigned long)twopio_get_timeouts()));
+    diag_emit(b, snprintf(b, sizeof(b), "cs_miss: catches=%lu blips_ignored=%lu test_pulses=%lu\r\n",
+                          (unsigned long)panel_spi_debug_latch_catches(),
+                          (unsigned long)panel_spi_debug_blips_ignored(),
+                          (unsigned long)panel_spi_debug_test_pulses()));
+    // On-die temperature (0x02 diagnostics query state) and the longest single
+    // sample, for checking that sampling costs core 0 only a few microseconds.
+    {
+        Diag::Snapshot ds = Diag::snapshot();
+        if (ds.samples) {
+            diag_emit(b, snprintf(b, sizeof(b),
+                "temp_avg=%d.%d C temp_last=%d.%d C samples=%u sample_us_max=%u\r\n",
+                ds.temp_avg / 10, abs(ds.temp_avg % 10),
+                ds.temp_last / 10, abs(ds.temp_last % 10),
+                (unsigned)ds.samples, (unsigned)ds.sample_us_max));
+        } else {
+            diag_emit(b, snprintf(b, sizeof(b), "temp: no samples\r\n"));
+        }
+    }
     // V2 PSRAM reception summary (only meaningful once V2 traffic has run).
     if (diag_psram_cmds || diag_psram_oor) {
         unsigned distinct = 0;
@@ -216,6 +237,8 @@ void diag_heartbeat() {
 
 // Service one-shot host commands (input only, no TX): 'd' dump, 'z' zero,
 // 'H' toggle heartbeat, 'm' timestamped marker (type when a glitch is seen).
+int diag_local_slot = -1;   // pending bench 'F' request (slot), -1 = none
+int diag_local_duty = 255;
 void diag_service_commands() {
     while (Serial.available()) {
         int c = Serial.read();
@@ -224,6 +247,38 @@ void diag_service_commands() {
         else if (c == 'H') { hb_enabled = !hb_enabled;
                              Serial.print("HB "); Serial.println(hb_enabled ? "ON" : "OFF"); }
         else if (c == 'm') { Serial.print("MARK t="); Serial.println((unsigned long)millis()); }
+#if defined(CS_LATCH_BENCH) && CS_LATCH_BENCH
+        // Bench only, lone panel. 'L<n>': n (at most 12) hidden clockless CS
+        // pulses, 20 ms apart. 'B<n>': n (at most 5) pairs of 5-byte blocks,
+        // 20 ms apart; in each pair the first block is hidden from the poll
+        // loop and the second, 1 ms later, is visible to it. (The timer pool
+        // holds 16 alarms.)
+        else if (c == 'L') { int n = (int)Serial.parseInt();
+                             for (int k = 0; k < n && k < 12; k++)
+                                 panel_spi_debug_inject(20000u + 20000u * (uint32_t)k, 0); }
+        else if (c == 'B') { int n = (int)Serial.parseInt();
+                             for (int k = 0; k < n && k < 5; k++) {
+                                 panel_spi_debug_inject(20000u + 20000u * (uint32_t)k, 1);
+                                 panel_spi_debug_inject(21000u + 20000u * (uint32_t)k, 2); } }
+        // 'X<k>': scripted query / reply-read exchanges; the second reply read
+        // stops k bytes short. 'R': print the captured CIPO bytes.
+        else if (c == 'X') { panel_spi_debug_script((uint8_t)Serial.parseInt()); }
+        else if (c == 'R') {
+            Serial.print("XS busy="); Serial.print(panel_spi_debug_script_busy() ? 1 : 0);
+            Serial.print(" stale="); Serial.print((unsigned long)panel_spi_debug_tx_stale());
+            Serial.print(" flushes="); Serial.println((unsigned long)panel_spi_debug_tx_flushes());
+            for (int k = 0; k < PANEL_SPI_SCRIPT_CAPS; k++) {
+                uint8_t n = 0; const uint8_t *q = panel_spi_debug_script_cap(k, &n);
+                Serial.print("XS cap"); Serial.print(k); Serial.print(":");
+                for (uint8_t j = 0; j < n; j++) { Serial.print(q[j] < 16 ? " 0" : " "); Serial.print(q[j], HEX); }
+                Serial.println();
+            }
+        }
+#endif
+        // Bench only: 'F<slot>,<duty>' shows a PSRAM demo frame (Persistent)
+        // with no SPI master, so scan timing can be measured on a lone panel.
+        else if (c == 'F') { diag_local_slot = (int)Serial.parseInt();
+                             diag_local_duty = (int)Serial.parseInt(); }
     }
     diag_heartbeat();
 }
@@ -311,6 +366,11 @@ Messenger::Messenger(queue_t &display_queue, queue_t &error_request_queue)
     cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_DUTY_GATED,
             [this](Message &msg){this -> on_cmd_display_psram(msg);} });
 
+    // V3 (header 0x03/0x83) diagnostics query: arms an extended reply that is
+    // driven on the next transaction, the same way ISP replies are.
+    cmd_umap_.insert( { CMD_ID_QUERY_DIAGNOSTIC,
+            [this](Message &msg){this -> on_cmd_query_diagnostic(msg);} });
+
     // ISP (in-system programming) opcodes 0xE4–0xE9 — dispatched to the ISP
     // receiver (isp.cpp), which arms an extended multi-byte CIPO reply driven on
     // the next read transaction (see update() / panel_spi_drive_response).
@@ -354,6 +414,9 @@ void Messenger::initialize() {
     // Reserve the ISP PSRAM staging buffer up front so ISP_ENTER is a fast
     // handshake (no pmalloc stall in the phase-A → phase-B window). See isp.cpp.
     Isp::init();
+
+    // On-die temperature sensor for the 0x02 diagnostics query.
+    Diag::init();
 }
 
 void Messenger::update() {
@@ -365,6 +428,11 @@ void Messenger::update() {
     // instead of reading a new command.
     if (Isp::response_pending()) {
         Isp::service_pending();
+        return;
+    }
+    // Same for a 0x02 diagnostics reply.
+    if (Diag::response_pending()) {
+        Diag::service_pending();
         return;
     }
 
@@ -381,8 +449,16 @@ void Messenger::update() {
     // between bursts): service the one-shot 'd'/'z' serial commands here so
     // they work between bursts without polluting the measurement window.
     if (msg.num_bytes() == 0) {
+        Diag::maybe_sample();
 #if SPI_DIAG
         diag_service_commands();
+        if (diag_local_slot >= 0) {
+            if (psram_store::load((uint16_t)diag_local_slot, pat_,
+                                  DisplayMode::Persistent, diag_local_duty)) {
+                queue_try_add(&display_queue_, &pat_);
+            }
+            diag_local_slot = -1;
+        }
 #endif
         return;
     }
@@ -404,7 +480,11 @@ void Messenger::update() {
     // under a V1 header (or vice-versa) fails here and raises PE04.
     bool protocol_ok = msg.check_protocol(command_protocol_version(cmd_id));
     bool cmd_ok      = false;
-    if (parity_ok && length_ok && protocol_ok && !err_active) {
+    // The read-only diagnostics query is answered even while an error glyph is
+    // showing (that is when its counters are most wanted); everything else is
+    // suppressed for the glyph's duration.
+    bool dispatch_ok = !err_active || cmd_id == CMD_ID_QUERY_DIAGNOSTIC;
+    if (parity_ok && length_ok && protocol_ok && dispatch_ok) {
         if (cmd_umap_.count(cmd_id) > 0) {
             cmd_umap_.at(cmd_id)(msg);
             cmd_ok = true;
@@ -471,7 +551,8 @@ void Messenger::update() {
     // An ISP command armed an extended (multi-byte) CIPO reply, which is driven
     // on the next read transaction by Isp::service_pending(). Skip the normal
     // 3-byte confirmation arming below so it doesn't clobber the ISP reply.
-    if (Isp::response_pending()) return;
+    // The 0x02 diagnostics reply uses the same mechanism.
+    if (Isp::response_pending() || Diag::response_pending()) return;
 
     // Arm the CIPO confirmation for the next transaction, only on a fully valid
     // message. A byte-mismatched COMM_CHECK arms the {header, 0xFF, 0x00}
@@ -500,6 +581,11 @@ void Messenger::update() {
     if (cmd_ok && Isp::retires_boot_indicator(cmd_id)) {
         Isp::notify_host_command();
     }
+
+    // Temperature sample for the diagnostics query: one ~2 us ADC conversion,
+    // at most once per interval, taken here after this transaction's reply is
+    // armed and before core 0 goes back to waiting on CS.
+    Diag::maybe_sample();
 
 #if SPI_DIAG
     // Stay SILENT during streaming (no TX). Service the one-shot 'd' (dump) /
@@ -593,6 +679,15 @@ void Messenger::on_cmd_display_psram(Message &msg) {
     if (!queue_try_add(&display_queue_, &pat_)) {
         queue_drops_++;
     }
+}
+
+
+void Messenger::on_cmd_query_diagnostic(Message &msg) {
+    // V3 0x02: the 3-byte payload is reserved and ignored. Arms the extended
+    // reply; update() drives it on the next transaction.
+    (void)msg;
+    Diag::arm_reply(msg_count_, queue_drops_, error_displayed_count_,
+                    display.frames_skipped(), twopio_get_timeouts());
 }
 
 

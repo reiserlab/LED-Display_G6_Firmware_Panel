@@ -62,11 +62,12 @@ inline uint8_t commit_progress_cols(uint32_t written, uint32_t total) {
 }
 
 // First content command retires the ISP boot-indicator flag (the post-flash
-// smiley). COMM_CHECK, the error-glyph test command, and the ISP opcodes are
-// not content, so they do not count.
+// smiley). COMM_CHECK, the error-glyph test command, the diagnostics query,
+// and the ISP opcodes are not content, so they do not count.
 inline bool retires_boot_indicator(uint8_t cmd_id) {
   return cmd_id != CMD_ID_COMMS_CHECK &&
          cmd_id != CMD_ID_ERROR_DISPLAY &&
+         cmd_id != CMD_ID_QUERY_DIAGNOSTIC &&
          !(cmd_id >= CMD_ID_ISP_ENTER && cmd_id <= CMD_ID_ISP_EXIT_REBOOT);
 }
 
