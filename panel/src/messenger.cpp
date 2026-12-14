@@ -237,6 +237,8 @@ void diag_heartbeat() {
 
 // Service one-shot host commands (input only, no TX): 'd' dump, 'z' zero,
 // 'H' toggle heartbeat, 'm' timestamped marker (type when a glitch is seen).
+int diag_local_slot = -1;   // pending bench 'F' request (slot), -1 = none
+int diag_local_duty = 255;
 void diag_service_commands() {
     while (Serial.available()) {
         int c = Serial.read();
@@ -245,6 +247,38 @@ void diag_service_commands() {
         else if (c == 'H') { hb_enabled = !hb_enabled;
                              Serial.print("HB "); Serial.println(hb_enabled ? "ON" : "OFF"); }
         else if (c == 'm') { Serial.print("MARK t="); Serial.println((unsigned long)millis()); }
+#if defined(CS_LATCH_BENCH) && CS_LATCH_BENCH
+        // Bench only, lone panel. 'L<n>': n (at most 12) hidden clockless CS
+        // pulses, 20 ms apart. 'B<n>': n (at most 5) pairs of 5-byte blocks,
+        // 20 ms apart; in each pair the first block is hidden from the poll
+        // loop and the second, 1 ms later, is visible to it. (The timer pool
+        // holds 16 alarms.)
+        else if (c == 'L') { int n = (int)Serial.parseInt();
+                             for (int k = 0; k < n && k < 12; k++)
+                                 panel_spi_debug_inject(20000u + 20000u * (uint32_t)k, 0); }
+        else if (c == 'B') { int n = (int)Serial.parseInt();
+                             for (int k = 0; k < n && k < 5; k++) {
+                                 panel_spi_debug_inject(20000u + 20000u * (uint32_t)k, 1);
+                                 panel_spi_debug_inject(21000u + 20000u * (uint32_t)k, 2); } }
+        // 'X<k>': scripted query / reply-read exchanges; the second reply read
+        // stops k bytes short. 'R': print the captured CIPO bytes.
+        else if (c == 'X') { panel_spi_debug_script((uint8_t)Serial.parseInt()); }
+        else if (c == 'R') {
+            Serial.print("XS busy="); Serial.print(panel_spi_debug_script_busy() ? 1 : 0);
+            Serial.print(" stale="); Serial.print((unsigned long)panel_spi_debug_tx_stale());
+            Serial.print(" flushes="); Serial.println((unsigned long)panel_spi_debug_tx_flushes());
+            for (int k = 0; k < PANEL_SPI_SCRIPT_CAPS; k++) {
+                uint8_t n = 0; const uint8_t *q = panel_spi_debug_script_cap(k, &n);
+                Serial.print("XS cap"); Serial.print(k); Serial.print(":");
+                for (uint8_t j = 0; j < n; j++) { Serial.print(q[j] < 16 ? " 0" : " "); Serial.print(q[j], HEX); }
+                Serial.println();
+            }
+        }
+#endif
+        // Bench only: 'F<slot>,<duty>' shows a PSRAM demo frame (Persistent)
+        // with no SPI master, so scan timing can be measured on a lone panel.
+        else if (c == 'F') { diag_local_slot = (int)Serial.parseInt();
+                             diag_local_duty = (int)Serial.parseInt(); }
     }
     diag_heartbeat();
 }
@@ -418,6 +452,13 @@ void Messenger::update() {
         Diag::maybe_sample();
 #if SPI_DIAG
         diag_service_commands();
+        if (diag_local_slot >= 0) {
+            if (psram_store::load((uint16_t)diag_local_slot, pat_,
+                                  DisplayMode::Persistent, diag_local_duty)) {
+                queue_try_add(&display_queue_, &pat_);
+            }
+            diag_local_slot = -1;
+        }
 #endif
         return;
     }

@@ -73,6 +73,9 @@
 #ifndef CS_MISS_FIX
 #define CS_MISS_FIX 3
 #endif
+#ifndef CS_LATCH_BENCH
+#define CS_LATCH_BENCH 0
+#endif
 
 // ----------------------------------------------------------------------------
 // Stale TX bytes. Every reply is queued before the controller clocks it, and
@@ -170,6 +173,136 @@ static inline bool cs_missed_pulse() {
     return false;
 #endif
 }
+
+#if SPI_DIAG && CS_LATCH_BENCH
+// Bench self-test, lone panel only (nothing else may drive the bus). From
+// inside a timer interrupt on this core, so the poll loop cannot see it, drive
+// the panel's own CS (and for a block also SCK and COPI) through the pad
+// output overrides. It DRIVES bus lines, so it is compiled only with
+// -DCS_LATCH_BENCH=1, never into a plain SPI_DIAG build.
+static inline void pad_drive(uint pin, bool level) {
+    gpio_set_outover(pin, level ? GPIO_OVERRIDE_HIGH : GPIO_OVERRIDE_LOW);
+    gpio_set_oeover(pin, GPIO_OVERRIDE_HIGH);
+}
+static inline void pad_release(uint pin) {
+    gpio_set_oeover(pin, GPIO_OVERRIDE_NORMAL);
+    gpio_set_outover(pin, GPIO_OVERRIDE_NORMAL);
+}
+static void cs_test_release_cs() {
+    pad_drive(SPI_CS_PIN, true);
+    busy_wait_us(1);
+    pad_release(SPI_CS_PIN);
+}
+// kind 0: CS pulse with no clock. kind 1: a 5-byte 0x61 block (index 80, duty
+// 128), CS released inside the interrupt (hidden). kind 2: the same block with
+// CS left low; a second alarm releases it 40 us later, so the poll loop sees
+// CS low like a normal transaction.
+static int64_t cs_test_release_cb(alarm_id_t, void *) { cs_test_release_cs(); return 0; }
+static int64_t cs_test_cb(alarm_id_t, void *arg) {
+    uintptr_t kind = (uintptr_t)arg;
+    if (kind == 0) {
+        pad_drive(SPI_CS_PIN, false);
+        busy_wait_us(4);
+        cs_test_release_cs();
+    } else {
+        static const uint8_t blk[5] = {0x82, 0x61, 0x50, 0x00, 0x80};
+        pad_drive(SPI_SCK_PIN, true);          // MODE3: clock idles high
+        pad_drive(SPI_MOSI_PIN, false);
+        pad_drive(SPI_CS_PIN, false);
+        busy_wait_us(1);
+        for (uint8_t byte : blk) {
+            for (int bit = 7; bit >= 0; --bit) {
+                pad_drive(SPI_SCK_PIN, false);             // shift edge
+                pad_drive(SPI_MOSI_PIN, (byte >> bit) & 1);
+                pad_drive(SPI_SCK_PIN, true);              // sample edge
+            }
+        }
+        busy_wait_us(1);
+        if (kind == 1) {
+            cs_test_release_cs();
+        } else if (add_alarm_in_us(40, cs_test_release_cb, nullptr, true) <= 0) {
+            cs_test_release_cs();              // no alarm free: never leave CS low
+        }
+        pad_release(SPI_SCK_PIN);
+        pad_release(SPI_MOSI_PIN);
+    }
+    cs_test_pulses_++;
+    return 0;
+}
+void panel_spi_debug_inject(uint32_t delay_us, uint8_t kind) {
+    add_alarm_in_us(delay_us, cs_test_cb, (void *)(uintptr_t)kind, true);
+}
+
+// Scripted exchanges, one byte per 40 us timer tick with CS held low between
+// ticks, so the main loop sees each transaction and can feed a long reply.
+// CIPO is sampled before each rising clock edge (MODE3) and kept per step.
+struct XStep { uint8_t is_query; uint8_t n; int8_t cap; uint8_t gap_ticks; };
+static const uint8_t kXQuery[5] = {0x83, 0x02, 0x00, 0x00, 0x00};
+static XStep   xs_steps_[12];
+static int     xs_nsteps_ = 0, xs_i_ = 0, xs_byte_ = -1, xs_wait_ = 0;
+static volatile bool xs_busy_ = false;
+static uint8_t xs_cap_[PANEL_SPI_SCRIPT_CAPS][PANEL_SPI_SCRIPT_CAP_LEN];
+static uint8_t xs_cap_len_[PANEL_SPI_SCRIPT_CAPS];
+static repeating_timer_t xs_timer_;
+
+static bool xs_tick(repeating_timer_t *) {
+    if (xs_wait_ > 0) { xs_wait_--; return true; }
+    if (xs_i_ >= xs_nsteps_) { xs_busy_ = false; return false; }
+    const XStep &st = xs_steps_[xs_i_];
+    if (xs_byte_ < 0) {                         // assert CS
+        pad_drive(SPI_SCK_PIN, true);
+        pad_drive(SPI_MOSI_PIN, false);
+        pad_drive(SPI_CS_PIN, false);
+        xs_byte_ = 0;
+    } else if (xs_byte_ < st.n) {               // one byte
+        uint8_t out = (st.is_query && xs_byte_ < 5) ? kXQuery[xs_byte_] : 0x00;
+        uint8_t in = 0;
+        for (int bit = 7; bit >= 0; --bit) {
+            pad_drive(SPI_SCK_PIN, false);
+            pad_drive(SPI_MOSI_PIN, (out >> bit) & 1);
+            busy_wait_us(1);
+            in = (uint8_t)((in << 1) | (gpio_get(SPI_MISO_PIN) ? 1 : 0));
+            pad_drive(SPI_SCK_PIN, true);
+            busy_wait_us(1);
+        }
+        if (st.cap >= 0 && xs_byte_ < PANEL_SPI_SCRIPT_CAP_LEN) {
+            xs_cap_[st.cap][xs_byte_] = in;
+            xs_cap_len_[st.cap] = (uint8_t)(xs_byte_ + 1);
+        }
+        xs_byte_++;
+    } else {                                    // release CS, then the gap
+        cs_test_release_cs();
+        pad_release(SPI_SCK_PIN);
+        pad_release(SPI_MOSI_PIN);
+        xs_wait_ = st.gap_ticks;
+        xs_i_++;
+        xs_byte_ = -1;
+    }
+    return true;
+}
+
+// Script: [query, read 40] to empty the queue, then four [query, read] pairs;
+// the second pair reads `deficit` bytes fewer than the 24 the panel queues.
+// cap 0 = clean-up read, 1 = baseline, 2 = short read, 3 and 4 = after it.
+void panel_spi_debug_script(uint8_t deficit) {
+    if (xs_busy_) return;
+    if (deficit > 20) deficit = 20;
+    const uint8_t rd[5] = {40, 24, (uint8_t)(24 - deficit), 24, 24};
+    xs_nsteps_ = 0;
+    for (int k = 0; k < 5; k++) {
+        xs_steps_[xs_nsteps_++] = {1, 5, -1, 50};                 // 2 ms gap
+        xs_steps_[xs_nsteps_++] = {0, rd[k], (int8_t)k, 50};
+        xs_cap_len_[k] = 0;
+    }
+    xs_i_ = 0; xs_byte_ = -1; xs_wait_ = 0;
+    xs_busy_ = add_repeating_timer_us(-40, xs_tick, nullptr, &xs_timer_);
+}
+bool panel_spi_debug_script_busy() { return xs_busy_; }
+const uint8_t *panel_spi_debug_script_cap(int i, uint8_t *len) {
+    *len = xs_cap_len_[i];
+    return xs_cap_[i];
+}
+#endif
 
 // Armed 3-byte CIPO confirmation {header, cmd, checksum}. Boot/empty sentinel
 // is {0x81, 0x00, 0x00}.
