@@ -6,6 +6,7 @@
 #include "panel_spi_custom.h"
 #include "isp.h"
 #include "diag.h"
+#include "reply_tail_logic.h"
 #include "display_scan_twopio.h"
 #include "predef_patterns.h"
 #include "predef_patterns_table.h"
@@ -263,6 +264,10 @@ void diag_service_commands() {
         // 'X<k>': scripted query / reply-read exchanges; the second reply read
         // stops k bytes short. 'R': print the captured CIPO bytes.
         else if (c == 'X') { panel_spi_debug_script((uint8_t)Serial.parseInt()); }
+        // 'T<nbytes>,<gap_ms>': five self-sent duty blocks, CIPO captured.
+        else if (c == 'T') { int n = (int)Serial.parseInt();
+                             int g = (int)Serial.parseInt();
+                             panel_spi_debug_blocks((uint8_t)n, (uint16_t)g); }
         else if (c == 'R') {
             Serial.print("XS busy="); Serial.print(panel_spi_debug_script_busy() ? 1 : 0);
             Serial.print(" stale="); Serial.print((unsigned long)panel_spi_debug_tx_stale());
@@ -419,6 +424,21 @@ void Messenger::initialize() {
     Diag::init();
 }
 
+// Reply tail (reply_tail_logic.h): temperature, status flags and error events
+// in the two bytes after the confirmation. -DREPLY_TAIL=0 keeps them 00 00.
+#ifndef REPLY_TAIL
+#define REPLY_TAIL 1
+#endif
+#if REPLY_TAIL
+static Tail::Scheduler tail_;
+// Tails ride only on the reply that follows a well-formed display command.
+// Replies after ISP commands, COMM_CHECK, the diagnostics query, malformed
+// messages and at boot keep 00 00: the controller's ISP reply polls read past
+// byte 3 with a CRC test, and fixed bytes there cannot pass it by accident.
+static bool tail_allowed_ = false;
+static bool tail_offered_ = false;
+#endif
+
 void Messenger::update() {
 
     static Message msg;
@@ -436,7 +456,29 @@ void Messenger::update() {
         return;
     }
 
+#if REPLY_TAIL
+    {
+        int16_t t;
+        if (Diag::take_new_temperature(&t)) tail_.note_temperature(t);
+        Tail::Inputs in;
+        in.now_ms        = to_ms_since_boot(get_absolute_time());
+        in.error_showing = Display::error_display_active;
+        in.psram_missing = !psram_store::ready();
+        in.errors_shown  = (uint32_t)error_displayed_count_;
+        in.queue_drops   = (uint32_t)queue_drops_;
+        in.scan_faults   = twopio_get_timeouts();
+        tail_offered_ = tail_allowed_;
+        panel_spi_set_tail(tail_offered_ ? tail_.next(in) : 0);
+    }
+#endif
+
     panel_spi_read(msg);
+
+#if REPLY_TAIL
+    // The tail went out only if all five queued bytes were clocked.
+    if (tail_offered_ && msg.num_bytes() >= 5)
+        tail_.sent(to_ms_since_boot(get_absolute_time()));
+#endif
 
     // Zero-byte read: a CS envelope with no clocked bytes. This is not a
     // message, so return without counting it or raising PE02/PE03. It happens
@@ -480,6 +522,10 @@ void Messenger::update() {
     // under a V1 header (or vice-versa) fails here and raises PE04.
     bool protocol_ok = msg.check_protocol(command_protocol_version(cmd_id));
     bool cmd_ok      = false;
+#if REPLY_TAIL
+    tail_allowed_ = parity_ok && length_ok && protocol_ok &&
+                    Isp::retires_boot_indicator(cmd_id);
+#endif
     // The read-only diagnostics query is answered even while an error glyph is
     // showing (that is when its counters are most wanted); everything else is
     // suppressed for the glyph's duration.
@@ -616,6 +662,9 @@ bool Messenger::raise_error(uint32_t slot) {
         return false;
     }
     error_displayed_count_++;
+#if REPLY_TAIL
+    tail_.note_error((uint8_t)(slot > 127u ? 127u : slot));
+#endif
     return true;
 }
 

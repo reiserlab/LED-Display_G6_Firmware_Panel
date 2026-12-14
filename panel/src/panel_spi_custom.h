@@ -27,6 +27,11 @@ void panel_spi_drive_response(const uint8_t *buf, size_t len);
 // successful CIPO transmission (>= 3 bytes clocked, per spec).
 void panel_spi_clear_confirmation();
 
+// Set the two reply-tail bytes queued after the confirmation by the next
+// panel_spi_read() (high byte first; 0 = the idle 00 00). The value stays until
+// set again. Not used for ISP / 0x02 replies, whose fillers stay 00.
+void panel_spi_set_tail(uint16_t word);
+
 #if SPI_DIAG
 // Copy the currently-armed 3-byte CIPO confirmation (tx_buf_[0..2]) for the
 // SPI_DIAG heartbeat, so the intended reply can be compared against the wire.
@@ -48,6 +53,7 @@ void panel_spi_debug_inject(uint32_t delay_us, uint8_t kind);
 #define PANEL_SPI_SCRIPT_CAPS 5
 #define PANEL_SPI_SCRIPT_CAP_LEN 40
 void panel_spi_debug_script(uint8_t deficit);
+void panel_spi_debug_blocks(uint8_t nbytes, uint16_t gap_ms);
 bool panel_spi_debug_script_busy();
 const uint8_t *panel_spi_debug_script_cap(int i, uint8_t *len);
 #endif
