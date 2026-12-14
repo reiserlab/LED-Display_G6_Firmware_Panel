@@ -9,6 +9,7 @@
 // Protocol versions (header byte bits 0..6; bit 7 is parity)
 extern const uint8_t CMD_PROTOCOL_V1;
 extern const uint8_t CMD_PROTOCOL_V2;   // PSRAM-backed display (LAB-41/42)
+extern const uint8_t CMD_PROTOCOL_V3;   // diagnostics (0x02 query)
 extern const uint8_t CMD_PROTOCOL;   // default for outgoing V1; inbound version is
                                      // gated per-command via command_protocol_version()
 
@@ -75,7 +76,9 @@ enum CommandId: uint8_t {
     CMD_ID_DISPLAY_PSRAM_DUTY_GATED     = 0x63,   // Gated       (explicit duty)
 
     // ---- V3 reservations (specced; header 0x03/0x83) — diagnostics + predefined patterns ----
-    //   0x02                 — Query diagnostics (data shape TBD)
+    //   0x02                 — Query diagnostics. IMPLEMENTED: temperature +
+    //                          delivery counters, ISP-style two-phase reply
+    //                          (see diag_logic.h for the reply layout)
     //   0x03                 — Reset diagnostic stats
     //   0x70/0x71/0x72/0x73  — Display Predefined Pattern (panel flash; modes in low nibble)
     //   v5 grayscale/color modes — future
@@ -105,10 +108,12 @@ extern const size_t PAYLOAD_DISPLAY_GRAY_16;
 extern const size_t PAYLOAD_ERROR_DISPLAY;       // 3 B: 24-bit LE slot index (V3 0x70-compatible)
 extern const size_t PAYLOAD_DISPLAY_PSRAM;       // 2 B: 16-bit LE PSRAM frame index
 extern const size_t PAYLOAD_DISPLAY_PSRAM_DUTY;  // 3 B: 16-bit LE index + 1 B duty_cycle
+extern const size_t PAYLOAD_QUERY_DIAGNOSTIC;    // 3 B: reserved (pads the message to 5 bytes)
 extern const size_t MESSAGE_MINIMUM_SIZE;
 
 // Per-command protocol version (header bits 0..6) that an opcode belongs to.
-// V1 display/comms/error opcodes -> 1; V2 PSRAM opcodes -> 2. Unknown opcodes
+// V1 display/comms/error opcodes -> 1; V2 PSRAM opcodes -> 2; V3 diagnostics
+// opcodes -> 3. Unknown opcodes
 // default to V1 so a bogus opcode under a V2 header fails the version gate and
 // a bogus opcode under a V1 header still surfaces as unknown-cmd. Messenger
 // gates each inbound message on header_version == command_protocol_version(cmd).
