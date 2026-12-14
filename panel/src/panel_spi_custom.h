@@ -31,6 +31,13 @@ void panel_spi_clear_confirmation();
 // Copy the currently-armed 3-byte CIPO confirmation (tx_buf_[0..2]) for the
 // SPI_DIAG heartbeat, so the intended reply can be compared against the wire.
 void panel_spi_debug_tx(uint8_t out[3]);
+// Missed-CS-pulse instrumentation (see CS_MISS_FIX in panel_spi_custom.cpp).
+uint32_t panel_spi_debug_latch_catches();
+uint32_t panel_spi_debug_blips_ignored();
+uint32_t panel_spi_debug_test_pulses();
+// Stale TX bytes found before queuing / flushed (see TX_FLUSH_FIX).
+uint32_t panel_spi_debug_tx_stale();
+uint32_t panel_spi_debug_tx_flushes();
 #endif
 
 #endif

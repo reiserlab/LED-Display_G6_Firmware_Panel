@@ -2,6 +2,8 @@
 #include <hardware/gpio.h>
 #include <hardware/dma.h>
 #include <hardware/structs/spi.h>
+#include <hardware/structs/io_bank0.h>
+#include <hardware/resets.h>
 #include <pico/time.h>
 #include "constants.h"
 #include "panel_spi_custom.h"
@@ -20,7 +22,8 @@
 // RX is captured by a DMA channel off the SPI RX DREQ, so reception is immune
 // to core-0 processing latency within a burst (the polled predecessor lost
 // bytes when core 0 entered the read loop late and the 8-deep RX FIFO overran).
-// Framing comes from CS edges — core 0 polls only the edges, never per byte —
+// Framing comes from CS edges — core 0 polls the CS level (with a hardware
+// backstop for missed pulses, see CS_MISS_FIX below), never per byte —
 // and the received length is read from the RX DMA's residual transfer_count.
 //
 //   - RX: SPI DR -> msg.data_ via DMA, paced by RX DREQ, count = MESSAGE_MAXIMUM.
@@ -43,11 +46,135 @@
 // [VERIFY] items must be confirmed on hardware / against the RP2350 datasheet.
 // ----------------------------------------------------------------------------
 
+// ----------------------------------------------------------------------------
+// Missed chip-select pulses. Core 0 frames a transaction by polling the CS
+// level, so a CS pulse shorter than an interrupt on core 0 can pass unseen: a
+// 5-byte block at 25 MHz holds CS low for about 3 us. The RX DMA keeps
+// running, the next block is appended, and the panel rejects a 10-byte message
+// (PE03, seen on the arena 2026-12-13, about 1 in 8000 five-byte blocks).
+//
+// CS_MISS_FIX selects how panel_spi_read() notices such a pulse while it waits
+// for CS to fall:
+//   0  level poll only (the behavior up to panel-fw v1.3.1).
+//   1  hardware edge latch: the IO bank latches CS edges with no interrupt
+//      enabled; a latched rising edge ends the wait, with or without data
+//      (so a clockless pulse for the panel sharing this CS line gives a
+//      0-byte read).
+//   2  edge latch, accepted only if bytes were received; a latched edge with no
+//      bytes is cleared and ignored.
+//   3  no latch: the wait ends when CS is high and the RX DMA (or RX FIFO)
+//      already holds bytes. Bytes can only arrive while CS is low, so bytes
+//      with CS high mean a transaction came and went. (default)
+// Limit of 1-3: if one transaction ends and the next begins while core 0 is
+// still away, CS is low again when it looks and the two are still counted as
+// one message. That needs an interruption longer than the gap between two
+// transactions on this panel.
+// ----------------------------------------------------------------------------
+#ifndef CS_MISS_FIX
+#define CS_MISS_FIX 3
+#endif
+
+// ----------------------------------------------------------------------------
+// Stale TX bytes. Every reply is queued before the controller clocks it, and
+// the PL022 has no TX flush. A transaction that clocks fewer bytes than were
+// queued (an ISP reply read of len + 1 against len + 2 queued, a reply read
+// that is cut short, a 5-byte message when more than 5 are queued) leaves
+// bytes that would lead the NEXT reply and shift it (arena 2026-12-13: a 0x02
+// reply one byte late after every ISP exchange).
+//
+// TX_FLUSH_FIX 1 (default): before queuing a confirmation or a reply, if the
+// TX FIFO is not empty and CS is high, reset the SPI block and restore its
+// registers, which empties both FIFOs. (An SSE toggle does not reliably clear
+// them on this silicon.) In normal traffic the FIFO is empty here and nothing
+// happens. A transaction that starts during the reset (a few microseconds) is
+// lost, like one that lands before the RX drain.
+// TX_FLUSH_FIX 0: detect and count only (bench A/B).
+// ----------------------------------------------------------------------------
+#ifndef TX_FLUSH_FIX
+#define TX_FLUSH_FIX 1
+#endif
+
+static int rx_dma_chan_ = -1;
+
+#if SPI_DIAG
+// Transactions found only through the fix (CS already back high), and latched
+// edges ignored because no bytes came with them (mode 2).
+static uint32_t cs_latch_catches_ = 0;
+static uint32_t cs_blips_ignored_ = 0;
+static uint32_t cs_test_pulses_   = 0;
+uint32_t panel_spi_debug_latch_catches() { return cs_latch_catches_; }
+uint32_t panel_spi_debug_blips_ignored() { return cs_blips_ignored_; }
+uint32_t panel_spi_debug_test_pulses()   { return cs_test_pulses_; }
+// Times stale TX bytes were found before queuing, and times they were flushed.
+static uint32_t tx_stale_seen_ = 0;
+static uint32_t tx_flushes_    = 0;
+uint32_t panel_spi_debug_tx_stale()   { return tx_stale_seen_; }
+uint32_t panel_spi_debug_tx_flushes() { return tx_flushes_; }
+#endif
+
+// Call with CS high and the RX DMA not armed, before queuing TX bytes.
+static inline void tx_flush_stale() {
+    spi_hw_t *hw = spi_get_hw(SPI_INST);
+    if (hw->sr & SPI_SSPSR_TFE_BITS) return;        // empty: the normal case
+#if SPI_DIAG
+    tx_stale_seen_++;
+#endif
+#if TX_FLUSH_FIX
+    if (!gpio_get(SPI_CS_PIN)) return;              // a transaction has begun
+    const uint32_t cr0 = hw->cr0, cr1 = hw->cr1, cpsr = hw->cpsr, dmacr = hw->dmacr;
+    const uint32_t bits = (SPI_INST == spi0) ? RESETS_RESET_SPI0_BITS
+                                             : RESETS_RESET_SPI1_BITS;
+    reset_block_mask(bits);
+    unreset_block_mask_wait_blocking(bits);
+    hw->cpsr  = cpsr;
+    hw->cr0   = cr0;
+    hw->dmacr = dmacr;
+    hw->cr1   = cr1;                                // slave mode + SSE last
+#if SPI_DIAG
+    tx_flushes_++;
+#endif
+#endif
+}
+
+static inline void cs_edges_clear() {
+    gpio_acknowledge_irq(SPI_CS_PIN, GPIO_IRQ_EDGE_FALL | GPIO_IRQ_EDGE_RISE);
+}
+
+static inline bool cs_rise_latched() {
+    return ((io_bank0_hw->intr[SPI_CS_PIN / 8] >> (4u * (SPI_CS_PIN % 8)))
+            & GPIO_IRQ_EDGE_RISE) != 0;
+}
+
+// True when the armed RX DMA has taken at least one byte, or one is waiting.
+static inline bool rx_bytes_seen() {
+    return dma_channel_hw_addr(rx_dma_chan_)->transfer_count != MESSAGE_MAXIMUM_SIZE
+           || spi_is_readable(SPI_INST);
+}
+
+// Call only while CS reads high and the RX DMA is armed. True when a
+// transaction came and went without the level poll seeing CS low.
+static inline bool cs_missed_pulse() {
+#if CS_MISS_FIX == 1
+    return cs_rise_latched();
+#elif CS_MISS_FIX == 2
+    if (!cs_rise_latched()) return false;
+    if (rx_bytes_seen()) return true;
+    cs_edges_clear();                 // an edge with no data: ignore it
+#if SPI_DIAG
+    cs_blips_ignored_++;
+#endif
+    return false;
+#elif CS_MISS_FIX == 3
+    return rx_bytes_seen();
+#else
+    return false;
+#endif
+}
+
 // Armed 3-byte CIPO confirmation {header, cmd, checksum}. Boot/empty sentinel
 // is {0x81, 0x00, 0x00}.
 static uint8_t tx_buf_[3] = {0x81, 0x00, 0x00};
 
-static int  rx_dma_chan_ = -1;
 static bool dma_ready_   = false;
 
 // ----------------------------------------------------------------------------
@@ -194,6 +321,7 @@ void panel_spi_drive_response(const uint8_t *buf, size_t len) {
 
     // Start from an idle bus so we drive from byte 0 of the next transaction.
     while (!gpio_get(SPI_CS_PIN)) { tight_loop_contents(); }
+    tx_flush_stale();            // nothing may be queued ahead of the reply
     spi_drain_rx();
 
     // Pre-load up to the 8-deep TX FIFO so byte 0 is shifted out on the first
@@ -246,6 +374,11 @@ void panel_spi_read(Message &msg) {
     while (!gpio_get(SPI_CS_PIN)) { tight_loop_contents(); }
 #endif
 
+    // Latch modes: clear the edge latch first, so a pulse that slips in from
+    // here on is latched. (In every mode a block that lands before the drain
+    // below loses its bytes: it is dropped without a glyph.)
+    tx_flush_stale();            // drop TX bytes a short read left behind
+    cs_edges_clear();
     spi_drain_rx();              // clear residual RX + overrun
     prime_tx_confirmation();     // load the 3-byte CIPO reply into the TX FIFO
     arm_rx_dma(msg.data_.data());
@@ -258,7 +391,7 @@ void panel_spi_read(Message &msg) {
     // fires and reception stays production-identical.
     {
         uint32_t t0 = time_us_32();
-        while (gpio_get(SPI_CS_PIN)) {                         // CS falling: start
+        while (gpio_get(SPI_CS_PIN) && !cs_missed_pulse()) {   // CS falling: start
             if ((uint32_t)(time_us_32() - t0) > 5000u) {      // 5 ms idle
                 dma_channel_abort(rx_dma_chan_);
                 msg.num_bytes_ = 0;
@@ -268,7 +401,12 @@ void panel_spi_read(Message &msg) {
         }
     }
 #else
-    while (gpio_get(SPI_CS_PIN))  { tight_loop_contents(); }   // CS falling: start
+    // Also ends when a pulse was missed by the level poll (core 0 was in an
+    // interrupt) and CS is already back high: see CS_MISS_FIX above.
+    while (gpio_get(SPI_CS_PIN) && !cs_missed_pulse()) { tight_loop_contents(); }
+#endif
+#if SPI_DIAG
+    if (gpio_get(SPI_CS_PIN)) cs_latch_catches_++;   // found by the fix only
 #endif
 #if SPI_IDLE_TIMEOUTS
     // Diag builds: bound the CS-rising (end-of-burst) wait too. A real frame

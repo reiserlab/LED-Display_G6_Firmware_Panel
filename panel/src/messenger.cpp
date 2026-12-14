@@ -109,6 +109,10 @@ void diag_dump() {
     // per-row burst hit its completion-poll timeout and self-healed.
     diag_emit(b, snprintf(b, sizeof(b), "twopio_timeouts=%lu\r\n",
                           (unsigned long)twopio_get_timeouts()));
+    diag_emit(b, snprintf(b, sizeof(b), "cs_miss: catches=%lu blips_ignored=%lu test_pulses=%lu\r\n",
+                          (unsigned long)panel_spi_debug_latch_catches(),
+                          (unsigned long)panel_spi_debug_blips_ignored(),
+                          (unsigned long)panel_spi_debug_test_pulses()));
     // V2 PSRAM reception summary (only meaningful once V2 traffic has run).
     if (diag_psram_cmds || diag_psram_oor) {
         unsigned distinct = 0;
