@@ -54,6 +54,10 @@ void panel_spi_debug_inject(uint32_t delay_us, uint8_t kind);
 #define PANEL_SPI_SCRIPT_CAP_LEN 40
 void panel_spi_debug_script(uint8_t deficit);
 void panel_spi_debug_blocks(uint8_t nbytes, uint16_t gap_ms);
+// One given message (at most PANEL_SPI_SCRIPT_MSG_MAX bytes), then an optional
+// read of read_len bytes; CIPO captured in caps 0 and 1.
+#define PANEL_SPI_SCRIPT_MSG_MAX 16
+void panel_spi_debug_message(const uint8_t *msg, uint8_t len, uint8_t read_len);
 bool panel_spi_debug_script_busy();
 const uint8_t *panel_spi_debug_script_cap(int i, uint8_t *len);
 #endif

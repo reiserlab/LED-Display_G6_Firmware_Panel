@@ -65,6 +65,11 @@ void boot_indicator_check();
 // call it only AFTER the current transaction's CIPO reply is armed.
 void notify_host_command();
 
+// Mount the panel's LittleFS region for another module (bank_store.cpp). With
+// allow_format, an unformatted region is formatted first (hundreds of ms).
+// Same rule as above: loop context on core 0 only, never from setup().
+bool fs_mount(bool allow_format);
+
 }  // namespace Isp
 
 #endif

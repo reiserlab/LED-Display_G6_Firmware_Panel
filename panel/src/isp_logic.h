@@ -63,11 +63,17 @@ inline uint8_t commit_progress_cols(uint32_t written, uint32_t total) {
 
 // First content command retires the ISP boot-indicator flag (the post-flash
 // smiley). COMM_CHECK, the error-glyph test command, the diagnostics query,
-// and the ISP opcodes are not content, so they do not count.
+// the debug single-LED hold, the scan-configuration set / get commands and
+// the ISP opcodes are not content, so they do not count. (The hold must not:
+// retiring the flag is flash work, which parks the scan core, and that core
+// is what ends the hold on time.)
 inline bool retires_boot_indicator(uint8_t cmd_id) {
   return cmd_id != CMD_ID_COMMS_CHECK &&
+         cmd_id != CMD_ID_HOLD_SINGLE_LED &&
          cmd_id != CMD_ID_ERROR_DISPLAY &&
          cmd_id != CMD_ID_QUERY_DIAGNOSTIC &&
+         cmd_id != CMD_ID_SET_BANK_WINDOWS &&
+         cmd_id != CMD_ID_GET_BANK_WINDOWS &&
          !(cmd_id >= CMD_ID_ISP_ENTER && cmd_id <= CMD_ID_ISP_EXIT_REBOOT);
 }
 

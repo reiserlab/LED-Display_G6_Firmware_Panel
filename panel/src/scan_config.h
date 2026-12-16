@@ -3,13 +3,15 @@
 // LAB-286 — runtime scan configuration: legacy scan vs bank windows, plus the
 // 4-entry bank-window table (bank_logic.h).
 //
-// Core 0 (the USB bench console today, an arena command later) requests a
-// config; core 1 picks it up in Display::update() and rebuilds the scan data
-// before its next frame, so a frame never mixes two configs. The config lives
-// in RAM only: every boot starts in legacy scan (the bank-on trial build,
-// SCAN_BANK_WINDOWS_DEFAULT=1, starts in bank windows instead). The firmware
-// cannot tell a four-color panel from a green-only one (same board, same
-// pins), so only that explicitly chosen build turns bank windows on.
+// Core 0 (the USB bench console, or the v3 0x05 command and the record it can
+// store: bank_store.h) requests a config; core 1 picks it up in
+// Display::update() and rebuilds the scan data before its next frame, so a
+// frame never mixes two configs. A boot starts from the build default (legacy
+// scan; the bank-on trial build, SCAN_BANK_WINDOWS_DEFAULT=1, starts in bank
+// windows) and then takes the panel's stored record, if it has one. The
+// firmware cannot tell a four-color panel from a green-only one (same board,
+// same pins), so only an explicit build flag or stored record turns bank
+// windows on.
 
 #include <stdint.h>
 #include "bank_logic.h"

@@ -90,9 +90,11 @@ T1, T2, T3), so at most 5 LEDs conduct (row current ≤ ~0.12 A).
   Gray_16 LSB is window/15 (violet 42 cycles = 280 ns); a plane lights at least
   5 cycles (33 ns), which the violet LSB reaches below duty ≈ 30.
 - **Control:** `ScanConfig {mode, window_ns[4]}` requested on core 0
-  (`scan_config_request()`), applied by core 1 before its next frame. RAM only:
-  every boot starts in legacy scan. The firmware cannot tell a four-color panel
-  from a green-only one, so nothing enables it automatically; on a green panel,
+  (`scan_config_request()`), applied by core 1 before its next frame. A boot
+  starts from the build default (legacy scan) and then takes the panel's stored
+  record, if one was written with the `0x05` command below. The firmware cannot
+  tell a four-color panel from a green-only one, so nothing enables it
+  automatically; on a green panel,
   `W11225,11225,11225,11225` gives four equal groups by `col % 4`.
 - **Trial build** `pico_v031_bankon`: production (SPI ingest, ISP, no console)
   that boots straight into bank windows with the Option B table, for running a
@@ -100,8 +102,11 @@ T1, T2, T3), so at most 5 LEDs conduct (row current ≤ ~0.12 A).
 - **Console** (`pico_v031_bankwin`; `B`/`W` also in `pico_v031_bcmtest`):
   `B` status, `B0`/`B1` legacy/bank windows, `W<t0>,<t1>,<t2>,<t3>` window table,
   `S` frame timing since the last `S`, `?` help.
-- **Not built yet:** an arena command (a V2 opcode carrying `u8 mode + 4×u16 ns`
-  maps directly onto `scan_config_request()`); per-row droop compensation (scale
+- **Arena commands** (v3 header; `src/bank_store_logic.h`): `0x05` sets the
+  mode and table, optionally storing them on the panel (a small LittleFS record
+  that outlives firmware updates; action 2 erases it); `0x06` reads back the
+  active and stored configuration.
+- **Not built yet:** per-row droop compensation (scale
   each window's delays by a gain indexed by the LEDs lit in that row and bank —
   the hook is marked in `precompute_bank_data()`); giving single-bank rows the
   whole slot (per-row plane counts in `twopio_scan_row()`).

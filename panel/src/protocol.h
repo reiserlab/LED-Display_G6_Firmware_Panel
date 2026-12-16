@@ -84,6 +84,15 @@ enum CommandId: uint8_t {
     //   v5 grayscale/color modes — future
     CMD_ID_QUERY_DIAGNOSTIC  = 0x02,
     CMD_ID_RESET_DIAGNOSTICS = 0x03,
+    //   0x04                 — Debug: hold one LED on without scanning, until
+    //                          the next message or a time limit
+    //                          (single_led_logic.h)
+    //   0x05 / 0x06          — Set / get the scan configuration (scan mode +
+    //                          bank-window table), optionally stored on the
+    //                          panel (bank_store_logic.h)
+    CMD_ID_HOLD_SINGLE_LED   = 0x04,
+    CMD_ID_SET_BANK_WINDOWS  = 0x05,
+    CMD_ID_GET_BANK_WINDOWS  = 0x06,
 
     // ---- ISP (header 0x01/0x81) — in-system programming of panel firmware ----
     // See isp.{h,cpp}. Replies are extended (multi-byte CIPO), driven on a
@@ -109,6 +118,9 @@ extern const size_t PAYLOAD_ERROR_DISPLAY;       // 3 B: 24-bit LE slot index (V
 extern const size_t PAYLOAD_DISPLAY_PSRAM;       // 2 B: 16-bit LE PSRAM frame index
 extern const size_t PAYLOAD_DISPLAY_PSRAM_DUTY;  // 3 B: 16-bit LE index + 1 B duty_cycle
 extern const size_t PAYLOAD_QUERY_DIAGNOSTIC;    // 3 B: reserved (pads the message to 5 bytes)
+extern const size_t PAYLOAD_HOLD_SINGLE_LED;     // 3 B: row, col, hold (10 ms units)
+extern const size_t PAYLOAD_SET_BANK_WINDOWS;    // 11 B: action, mode, 4 x uint16 LE ns, crc8
+extern const size_t PAYLOAD_GET_BANK_WINDOWS;    // 3 B: reserved (pads the message to 5 bytes)
 extern const size_t MESSAGE_MINIMUM_SIZE;
 
 // Per-command protocol version (header bits 0..6) that an opcode belongs to.
@@ -149,6 +161,9 @@ enum class DisplayMode : uint8_t {
     Persistent = 1,
     Triggered  = 2,
     Gated      = 3,
+    // Not a wire mode (no opcode has low nibble 4): the v3 0x04 debug command
+    // queues a Pattern in this mode to hold one LED on without scanning.
+    Static     = 4,
 };
 
 #endif

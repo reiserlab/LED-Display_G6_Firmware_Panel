@@ -45,6 +45,17 @@ bool twopio_scan_row(int r, int nplanes);
 // if any row burst timed out. Used by Display::show() for Persistent/Oneshot.
 bool twopio_scan_frame(int nplanes);
 
+// Debug (v3 0x04): hold one LED on with no scanning. Stops both state machines
+// and drives schematic row `sch_row` active and schematic column `sch_col` on,
+// every other row and column off, until twopio_static_release(). Call only
+// between row bursts (core 1, nothing in flight). Returns false for an index
+// out of range or before twopio_init().
+bool twopio_static_hold(int sch_row, int sch_col);
+
+// End a static hold: all rows and columns off, both state machines primed for
+// the next scan.
+void twopio_static_release();
+
 // Drive all pins dark via SIO (cols LOW, rows HIGH = OFF) and disable both SMs.
 // Used on fatal init failure (the per-row timeout path self-heals instead).
 void twopio_fail_dark();

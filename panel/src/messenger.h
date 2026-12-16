@@ -38,6 +38,10 @@ class Messenger {
         void on_cmd_display_psram(Message &msg);
         // V3 0x02 diagnostics query (temperature + counters; see diag.h).
         void on_cmd_query_diagnostic(Message &msg);
+        // V3 0x04 debug single-LED hold; 0x05 / 0x06 scan configuration.
+        void on_cmd_hold_single_led(Message &msg);
+        void on_cmd_set_bank_windows(Message &msg);
+        void on_cmd_get_bank_windows(Message &msg);
 
         // Rate-limited error raise. Tries to enqueue a slot index for core 1
         // to display; under sustained errors (parity storm), additional

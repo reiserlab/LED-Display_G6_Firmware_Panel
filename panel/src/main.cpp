@@ -3,6 +3,7 @@
 #include <hardware/clocks.h>
 #include "constants.h"
 #include "isp.h"
+#include "bank_store.h"
 #include "messenger.h"
 #include "pattern.h"
 #include "display.h"
@@ -779,6 +780,9 @@ void loop() {
     // in steady state before any LittleFS access. The while(true) below never
     // returns, so this executes exactly once.
     Isp::boot_indicator_check();
+    // A stored scan configuration (bank_store.h) replaces the build default.
+    // Same LittleFS rule: here, not in setup().
+    BankStore::boot_load();
     while(true){
     messenger.update();
 #if PANEL_CONSOLE

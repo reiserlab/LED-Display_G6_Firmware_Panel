@@ -205,6 +205,33 @@ static void twopio_prime() {
 }
 
 // ---------------------------------------------------------------------------
+// Static hold (debug). Same mechanism as twopio_prime(): with the state
+// machines stopped, a word is pushed and an injected `pull` + `out pins` puts
+// it on the pins through the SM's own pin mapping. Columns first, so the LED
+// lights on the row edge; twopio_prime() ends the hold (all off, then re-arm).
+bool twopio_static_hold(int sch_row, int sch_col) {
+    if (!twopio_loaded) return false;
+    if ((unsigned)sch_row >= (unsigned)PANEL_SIZE ||
+        (unsigned)sch_col >= (unsigned)PANEL_SIZE) return false;
+    pio_sm_set_enabled(row_pio, row_sm, false);
+    pio_sm_set_enabled(col_pio, col_sm, false);
+    pio_sm_clear_fifos(row_pio, row_sm);
+    pio_sm_clear_fifos(col_pio, col_sm);
+
+    pio_sm_put_blocking(col_pio, col_sm, 1u << (COL_PIN[sch_col] - COL_PIN[0]));
+    pio_sm_exec(col_pio, col_sm, pio_encode_pull(false, true));
+    pio_sm_exec(col_pio, col_sm, pio_encode_out(pio_pins, PANEL_SIZE));
+    pio_sm_put_blocking(row_pio, row_sm, 0xFFFFFu & ~(1u << (ROW_PIN[sch_row] - ROW_PIN[0])));
+    pio_sm_exec(row_pio, row_sm, pio_encode_pull(false, true));
+    pio_sm_exec(row_pio, row_sm, pio_encode_out(pio_pins, PANEL_SIZE));
+    return true;
+}
+
+void twopio_static_release() {
+    if (twopio_loaded) twopio_prime();
+}
+
+// ---------------------------------------------------------------------------
 bool twopio_init() {
     if (twopio_loaded) return true;
 
