@@ -19,6 +19,9 @@ const size_t PAYLOAD_ERROR_DISPLAY = 3;      // 24-bit LE slot index (V3 0x70-co
 const size_t PAYLOAD_DISPLAY_PSRAM = 2;      // 16-bit LE PSRAM frame index
 const size_t PAYLOAD_DISPLAY_PSRAM_DUTY = 3; // 16-bit LE index + 1 B duty_cycle
 const size_t PAYLOAD_QUERY_DIAGNOSTIC = 3;   // reserved; pads the message to 5 bytes
+const size_t PAYLOAD_HOLD_SINGLE_LED = 3;    // row, col, hold (10 ms units)
+const size_t PAYLOAD_SET_BANK_WINDOWS = 11;  // action, mode, 4 x uint16 LE ns, crc8
+const size_t PAYLOAD_GET_BANK_WINDOWS = 3;   // reserved; pads the message to 5 bytes
 const size_t MESSAGE_MINIMUM_SIZE = HEADER_SIZE + PAYLOAD_MINIMUM_SIZE;
 
 const PayloadSizeUMap PAYLOAD_SIZE_UMAP {
@@ -46,6 +49,10 @@ const PayloadSizeUMap PAYLOAD_SIZE_UMAP {
     {CMD_ID_DISPLAY_PSRAM_DUTY_GATED,     PAYLOAD_DISPLAY_PSRAM_DUTY},
     // V3 diagnostics query: 3 reserved bytes (5-byte message; see diag_logic.h).
     {CMD_ID_QUERY_DIAGNOSTIC,            PAYLOAD_QUERY_DIAGNOSTIC},
+    // V3 debug single-LED hold and scan-configuration set / get.
+    {CMD_ID_HOLD_SINGLE_LED,             PAYLOAD_HOLD_SINGLE_LED},
+    {CMD_ID_SET_BANK_WINDOWS,            PAYLOAD_SET_BANK_WINDOWS},
+    {CMD_ID_GET_BANK_WINDOWS,            PAYLOAD_GET_BANK_WINDOWS},
     // ISP payloads (bytes after the 2-byte header). Must match IspController.
     {CMD_ID_ISP_ENTER,                   20},   // sentinel(16) + token(4)
     {CMD_ID_ISP_WRITE_PAGE,              267},  // page_idx(3)+nonce(4)+data(256)+crc32(4)
@@ -72,6 +79,9 @@ uint8_t command_protocol_version(uint8_t cmd) {
             return CMD_PROTOCOL_V2;
         case CMD_ID_QUERY_DIAGNOSTIC:
         case CMD_ID_RESET_DIAGNOSTICS:
+        case CMD_ID_HOLD_SINGLE_LED:
+        case CMD_ID_SET_BANK_WINDOWS:
+        case CMD_ID_GET_BANK_WINDOWS:
             return CMD_PROTOCOL_V3;
         default:
             return CMD_PROTOCOL_V1;

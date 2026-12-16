@@ -6,6 +6,8 @@
 #include "panel_spi_custom.h"
 #include "isp.h"
 #include "diag.h"
+#include "bank_store.h"
+#include "single_led_logic.h"
 #include "reply_tail_logic.h"
 #include "display_scan_twopio.h"
 #include "predef_patterns.h"
@@ -268,6 +270,34 @@ void diag_service_commands() {
         else if (c == 'T') { int n = (int)Serial.parseInt();
                              int g = (int)Serial.parseInt();
                              panel_spi_debug_blocks((uint8_t)n, (uint16_t)g); }
+        // 'M<hex bytes>,<read_len>': one self-sent message (hex, no spaces, at
+        // most 16 bytes), then a read of read_len bytes if not 0.
+        else if (c == 'M') {
+            uint8_t m[PANEL_SPI_SCRIPT_MSG_MAX]; uint8_t n = 0; int hi = -1;
+            uint32_t t0 = millis();
+            for (;;) {
+                if (!Serial.available()) { if (millis() - t0 > 50) break; continue; }
+                int h = Serial.peek();
+                int v = (h >= '0' && h <= '9') ? h - '0'
+                      : (h >= 'a' && h <= 'f') ? h - 'a' + 10
+                      : (h >= 'A' && h <= 'F') ? h - 'A' + 10 : -1;
+                if (v < 0) break;
+                Serial.read();
+                if (hi < 0) hi = v;
+                else { if (n < sizeof(m)) m[n++] = (uint8_t)((hi << 4) | v); hi = -1; }
+            }
+            int rd = (int)Serial.parseInt();
+            panel_spi_debug_message(m, n, (uint8_t)rd);
+        }
+        // 'G': the column (GP0-19) and row (GP20-39) pin levels right now, to
+        // see a single-LED hold without looking at the panel. Columns: 1 = on.
+        // Rows: 0 = active.
+        else if (c == 'G') {
+            uint64_t pins = gpio_get_all64();
+            Serial.print("PINS cols="); Serial.print((unsigned long)(pins & 0xFFFFFu), HEX);
+            Serial.print(" rows="); Serial.print((unsigned long)((pins >> 20) & 0xFFFFFu), HEX);
+            Serial.print(" t="); Serial.println((unsigned long)millis());
+        }
         else if (c == 'R') {
             Serial.print("XS busy="); Serial.print(panel_spi_debug_script_busy() ? 1 : 0);
             Serial.print(" stale="); Serial.print((unsigned long)panel_spi_debug_tx_stale());
@@ -376,6 +406,15 @@ Messenger::Messenger(queue_t &display_queue, queue_t &error_request_queue)
     cmd_umap_.insert( { CMD_ID_QUERY_DIAGNOSTIC,
             [this](Message &msg){this -> on_cmd_query_diagnostic(msg);} });
 
+    // V3 debug single-LED hold, and the scan-configuration set / get pair
+    // (get arms an extended reply like the diagnostics query).
+    cmd_umap_.insert( { CMD_ID_HOLD_SINGLE_LED,
+            [this](Message &msg){this -> on_cmd_hold_single_led(msg);} });
+    cmd_umap_.insert( { CMD_ID_SET_BANK_WINDOWS,
+            [this](Message &msg){this -> on_cmd_set_bank_windows(msg);} });
+    cmd_umap_.insert( { CMD_ID_GET_BANK_WINDOWS,
+            [this](Message &msg){this -> on_cmd_get_bank_windows(msg);} });
+
     // ISP (in-system programming) opcodes 0xE4–0xE9 — dispatched to the ISP
     // receiver (isp.cpp), which arms an extended multi-byte CIPO reply driven on
     // the next read transaction (see update() / panel_spi_drive_response).
@@ -455,6 +494,11 @@ void Messenger::update() {
         Diag::service_pending();
         return;
     }
+    // And for a 0x06 scan-configuration reply.
+    if (BankStore::response_pending()) {
+        BankStore::service_pending();
+        return;
+    }
 
 #if REPLY_TAIL
     {
@@ -505,6 +549,9 @@ void Messenger::update() {
         return;
     }
     msg_count_ += 1;
+    // Any message ends a debug single-LED hold (display.h); a new hold command
+    // queued below carries the new count.
+    Display::message_count = Display::message_count + 1;
 
     // Reset the COMM_CHECK byte-validation flag each message so it can't carry
     // across non-COMM_CHECK messages.
@@ -526,10 +573,12 @@ void Messenger::update() {
     tail_allowed_ = parity_ok && length_ok && protocol_ok &&
                     Isp::retires_boot_indicator(cmd_id);
 #endif
-    // The read-only diagnostics query is answered even while an error glyph is
-    // showing (that is when its counters are most wanted); everything else is
-    // suppressed for the glyph's duration.
-    bool dispatch_ok = !err_active || cmd_id == CMD_ID_QUERY_DIAGNOSTIC;
+    // The read-only queries (diagnostics, scan configuration) are answered
+    // even while an error glyph is showing (that is when the diagnostics
+    // counters are most wanted); everything else is suppressed for the glyph's
+    // duration.
+    bool dispatch_ok = !err_active || cmd_id == CMD_ID_QUERY_DIAGNOSTIC
+                                   || cmd_id == CMD_ID_GET_BANK_WINDOWS;
     if (parity_ok && length_ok && protocol_ok && dispatch_ok) {
         if (cmd_umap_.count(cmd_id) > 0) {
             cmd_umap_.at(cmd_id)(msg);
@@ -597,8 +646,10 @@ void Messenger::update() {
     // An ISP command armed an extended (multi-byte) CIPO reply, which is driven
     // on the next read transaction by Isp::service_pending(). Skip the normal
     // 3-byte confirmation arming below so it doesn't clobber the ISP reply.
-    // The 0x02 diagnostics reply uses the same mechanism.
-    if (Isp::response_pending() || Diag::response_pending()) return;
+    // The 0x02 diagnostics and 0x06 scan-configuration replies use the same
+    // mechanism.
+    if (Isp::response_pending() || Diag::response_pending()
+            || BankStore::response_pending()) return;
 
     // Arm the CIPO confirmation for the next transaction, only on a fully valid
     // message. A byte-mismatched COMM_CHECK arms the {header, 0xFF, 0x00}
@@ -624,8 +675,18 @@ void Messenger::update() {
     // must not delay this transaction's CIPO reply. It can still stall the
     // NEXT transaction; after an ISP flash, send a throwaway display command
     // before starting a stream.
+    // Flash work parks core 1, so first make sure no single-LED hold is lit
+    // (this message has already ended it; wait for core 1 to act on that).
     if (cmd_ok && Isp::retires_boot_indicator(cmd_id)) {
+        Display::wait_static_led_dark();
         Isp::notify_host_command();
+    }
+
+    // A 0x05 store or erase is flash work too (tens of ms, core 1 parked), so
+    // it also runs only now, after this transaction's reply is armed.
+    if (BankStore::deferred_pending()) {
+        Display::wait_static_led_dark();
+        BankStore::service_deferred();
     }
 
     // Temperature sample for the diagnostics query: one ~2 us ADC conversion,
@@ -737,6 +798,44 @@ void Messenger::on_cmd_query_diagnostic(Message &msg) {
     (void)msg;
     Diag::arm_reply(msg_count_, queue_drops_, error_displayed_count_,
                     display.frames_skipped(), twopio_get_timeouts());
+}
+
+
+void Messenger::on_cmd_hold_single_led(Message &msg) {
+    // V3 0x04 debug: hold one LED on without scanning (single_led_logic.h).
+    // The Pattern carries the message count of this command; core 1 ends the
+    // hold when the count moves on or the time limit runs out. Not a content
+    // command (isp_logic.h): no flash work may follow it.
+    uint8_t row = msg.payload_at(0);
+    uint8_t col = msg.payload_at(1);
+    if (!SingleLed::position_ok(row, col)) {
+        raise_error(PREDEF_SLOT_PE05);
+        return;
+    }
+    pat_.set_static_led(row, col, SingleLed::hold_ms(msg.payload_at(2)),
+                        Display::message_count);
+    if (!queue_try_add(&display_queue_, &pat_)) {
+        queue_drops_++;
+    }
+}
+
+
+void Messenger::on_cmd_set_bank_windows(Message &msg) {
+    // V3 0x05: apply (and optionally store or erase) the scan configuration
+    // (bank_store_logic.h). A payload that fails the checks changes nothing.
+    uint8_t payload[BankStore::kSetPayloadLen];
+    for (size_t i = 0; i < sizeof(payload); i++) payload[i] = msg.payload_at(i);
+    if (!BankStore::handle_set(payload)) {
+        raise_error(PREDEF_SLOT_PE05);
+    }
+}
+
+
+void Messenger::on_cmd_get_bank_windows(Message &msg) {
+    // V3 0x06: the 3-byte payload is reserved and ignored. Arms the extended
+    // reply; update() drives it on the next transaction.
+    (void)msg;
+    BankStore::arm_reply();
 }
 
 

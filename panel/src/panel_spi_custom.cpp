@@ -240,6 +240,9 @@ struct XStep { uint8_t is_query; uint8_t n; int8_t cap; uint16_t gap_ticks; };
 // A valid 5-byte duty block (V2 0x60, slot 0, duty 0x40; even parity).
 static const uint8_t kXBlock[5] = {0x02, 0x60, 0x00, 0x00, 0x40};
 static const uint8_t kXQuery[5] = {0x83, 0x02, 0x00, 0x00, 0x00};
+// A message given on the bench console ('M'), sent by is_query == 3 steps.
+static uint8_t xs_custom_[PANEL_SPI_SCRIPT_MSG_MAX];
+static uint8_t xs_custom_len_ = 0;
 static XStep   xs_steps_[12];
 static int     xs_nsteps_ = 0, xs_i_ = 0, xs_byte_ = -1, xs_wait_ = 0;
 static volatile bool xs_busy_ = false;
@@ -262,6 +265,7 @@ static bool xs_tick(repeating_timer_t *) {
             if (st.is_query == 1) out = kXQuery[xs_byte_];
             else if (st.is_query == 2) out = kXBlock[xs_byte_];
         }
+        if (st.is_query == 3 && xs_byte_ < xs_custom_len_) out = xs_custom_[xs_byte_];
         uint8_t in = 0;
         for (int bit = 7; bit >= 0; --bit) {
             pad_drive(SPI_SCK_PIN, false);
@@ -317,6 +321,25 @@ void panel_spi_debug_blocks(uint8_t nbytes, uint16_t gap_ms) {
         xs_cap_len_[k] = 0;
     }
     xs_i_ = 0; xs_byte_ = -1; xs_wait_ = 0;
+    xs_busy_ = add_repeating_timer_us(-40, xs_tick, nullptr, &xs_timer_);
+}
+// Script: one message of `len` given bytes (cap 0), then, if `read_len` is not
+// 0, one read of that many zero bytes 2 ms later (cap 1): any command and its
+// confirmation or extended reply, on a lone panel.
+void panel_spi_debug_message(const uint8_t *msg, uint8_t len, uint8_t read_len) {
+    if (xs_busy_) return;
+    if (len < 1) return;
+    if (len > PANEL_SPI_SCRIPT_MSG_MAX) len = PANEL_SPI_SCRIPT_MSG_MAX;
+    if (read_len > PANEL_SPI_SCRIPT_CAP_LEN) read_len = PANEL_SPI_SCRIPT_CAP_LEN;
+    for (uint8_t i = 0; i < len; i++) xs_custom_[i] = msg[i];
+    xs_custom_len_ = len;
+    for (int k = 0; k < PANEL_SPI_SCRIPT_CAPS; k++) xs_cap_len_[k] = 0;
+    xs_nsteps_ = 0;
+    xs_steps_[xs_nsteps_++] = {3, len, 0, 50};
+    if (read_len) xs_steps_[xs_nsteps_++] = {0, read_len, 1, 50};
+    // Start 2 ms from now: the console handler that called this must first
+    // return to panel_spi_read(), or the message meets an unprimed panel.
+    xs_i_ = 0; xs_byte_ = -1; xs_wait_ = 50;
     xs_busy_ = add_repeating_timer_us(-40, xs_tick, nullptr, &xs_timer_);
 }
 bool panel_spi_debug_script_busy() { return xs_busy_; }

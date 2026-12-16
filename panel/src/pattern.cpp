@@ -35,6 +35,18 @@ void Pattern::set_mode(DisplayMode mode) {
 }
 
 
+void Pattern::set_static_led(uint8_t row, uint8_t col, uint16_t hold_ms, uint32_t token) {
+    mode_ = DisplayMode::Static;
+    gray_level_ = GrayLevel::Gray_2;
+    duty_cycle_ = 0;
+    matrix_.setZero();
+    static_row_ = row;
+    static_col_ = col;
+    static_hold_ms_ = hold_ms;
+    static_token_ = token;
+}
+
+
 PixelMatrix &Pattern::matrix() {
     return matrix_;
 }

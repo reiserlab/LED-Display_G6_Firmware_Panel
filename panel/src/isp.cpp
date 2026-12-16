@@ -362,6 +362,14 @@ void boot_indicator_check() {
   push_glyph(kSmiley);
 }
 
+bool fs_mount(bool allow_format) {
+  if (fs_ready_) return true;
+  LittleFSConfig cfg(false);   // autoFormat = false: format only on request
+  LittleFS.setConfig(cfg);
+  if (LittleFS.begin()) { fs_ready_ = true; return true; }
+  return allow_format ? ensure_fs() : false;
+}
+
 void notify_host_command() {
   // First content command (retires_boot_indicator in isp_logic.h): retire the
   // boot-indicator flag so the smiley doesn't reappear on the next power

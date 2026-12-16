@@ -40,6 +40,22 @@ class Display {
         // ever needed; in practice only Messenger reads it.)
         static volatile bool error_display_active;
 
+        // Debug single-LED hold (v3 0x04, single_led_logic.h). Core 0 counts
+        // every message it receives here (single writer); a queued Static
+        // pattern carries the count at the time it was queued, and core 1 ends
+        // the hold as soon as the count has moved on, i.e. at the next message
+        // of any kind.
+        static volatile uint32_t message_count;
+
+        // True from just before core 1 decides to light a single-LED hold
+        // until the pins are dark again (single writer: core 1).
+        static volatile bool static_led_lit;
+
+        // Core 0: call after counting a message and before any flash work
+        // (which parks core 1). Waits, briefly, until no single-LED hold is
+        // lit, so a parked scan core never leaves an LED on at full current.
+        static void wait_static_led_dark();
+
     protected:
         uint64_t col_pin_mask_ = 0;
         uint64_t row_pin_mask_ = 0;
@@ -62,6 +78,16 @@ class Display {
         // stays true until a non-Triggered pattern arrives.
         bool    triggered_active_     = false;
         uint8_t triggered_next_row_   = 0;
+
+        // Debug single-LED hold state (core 1). static_pending_: a Static
+        // pattern was dequeued and its LED is not lit yet. static_active_: the
+        // LED is lit and the scanner is stopped; ends at the next message, at
+        // static_until_us_, or when anything else takes the display.
+        bool     static_pending_  = false;
+        bool     static_active_   = false;
+        uint64_t static_until_us_ = 0;
+        void static_begin();
+        void static_end();
 
         // S2.2: drain-to-latest. Bumped by (pops - 1) when update() finds
         // more than one pattern queued at frame boundary. In practice this

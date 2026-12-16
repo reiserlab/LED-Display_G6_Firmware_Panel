@@ -2,11 +2,13 @@
 #include "display.h"
 #include "bcm.h"
 #include "display_scan_twopio.h"
+#include "layout.h"
 #include "predef_patterns.h"
 #include "scan_config.h"
 #include "protocol.h"
 #include <hardware/pio.h>
 #include <hardware/gpio.h>
+#include <hardware/sync.h>
 #include <pico/time.h>
 
 
@@ -132,6 +134,19 @@ static bool same_scan_content(Pattern &a, Pattern &b) {
 
 // Cross-core flag — defined here, declared in display.h.
 volatile bool Display::error_display_active = false;
+volatile uint32_t Display::message_count = 0;
+volatile bool Display::static_led_lit = false;
+
+void Display::wait_static_led_dark() {
+    // The caller (core 0) has already advanced message_count, so core 1 ends
+    // a lit hold on its next pass (microseconds) and will not start one that
+    // was queued earlier. Bounded, so a stuck scan core cannot stall SPI.
+    __dmb();
+    uint32_t t0 = time_us_32();
+    while (static_led_lit && (uint32_t)(time_us_32() - t0) < 20000u) {
+        tight_loop_contents();
+    }
+}
 
 
 Display::Display(queue_t &display_queue, queue_t &error_request_queue)
@@ -175,8 +190,18 @@ void Display::update() {
     // LAB-286: a scan-mode / window-table change from core 0 takes effect
     // before the next frame. Rebuild whatever is showing now (pattern or
     // error glyph); later rebuilds pick up scan_cfg_ on their own.
-    if (scan_config_poll(scan_cfg_) && have_pattern_) {
+    if (scan_config_poll(scan_cfg_) && have_pattern_
+            && pat_.mode() != DisplayMode::Static) {
         rebuild_scan_data();
+    }
+
+    // Debug single-LED hold: ends at the next message core 0 receives (of any
+    // kind) or when its time limit runs out. The panel then stays dark until
+    // the next display command.
+    if (static_active_ && (message_count != pat_.static_token()
+                           || time_us_64() >= static_until_us_)) {
+        static_end();
+        have_pattern_ = false;
     }
 
     // Error-display window: highest priority. Drain (and discard) any
@@ -222,14 +247,19 @@ void Display::update() {
         pops++;
     }
     if (pops > 0) {
+        // Whatever arrived replaces a single-LED hold (a new hold included).
+        if (static_active_) static_end();
+        static_pending_ = (latest.mode() == DisplayMode::Static);
         // The controller re-streams the same frame continuously (300 Hz on the
         // 2P rigs). Rebuilding scan data costs ~100-150 µs — one or two line
         // clock edges in Triggered — so skip it when nothing would change:
         // the scan data already describes pat_ (every pat_ assignment is
         // followed by a rebuild) and was built with the base `latest` needs
         // (the selftest 'b' retune re-pushes the same pattern to rebuild).
-        bool unchanged = have_pattern_ && same_scan_content(latest, pat_)
-                      && bcm_base_on_us_for(latest) == precomputed_base_us_;
+        // (A Static pattern needs no scan data: it never scans.)
+        bool unchanged = latest.mode() == DisplayMode::Static
+                      || (have_pattern_ && same_scan_content(latest, pat_)
+                          && bcm_base_on_us_for(latest) == precomputed_base_us_);
         pat_ = latest;
         have_pattern_ = true;
         oneshot_pending_ = (pat_.mode() == DisplayMode::Oneshot);
@@ -307,7 +337,44 @@ void Display::update() {
                 show_gated();
             }
             break;
+
+        case DisplayMode::Static:
+            // Debug single-LED hold: light the LED once, then leave the pins
+            // alone until the hold ends (top of update()).
+            if (static_pending_) {
+                static_pending_ = false;
+                static_begin();
+            }
+            break;
     }
+}
+
+
+void Display::static_begin() {
+    // Announce first, then look at the message count (core 0 does the mirror
+    // image in wait_static_led_dark: count first, then look at the flag), so
+    // one side always sees the other and the LED is never lit across flash
+    // work. A message that arrived after this command was queued has already
+    // ended the hold before it began.
+    static_led_lit = true;
+    __dmb();
+    uint8_t r = pat_.static_row(), c = pat_.static_col();
+    if (message_count != pat_.static_token()
+            || r >= PANEL_SIZE || c >= PANEL_SIZE
+            || !twopio_static_hold(layout_to_sch_row[r][c], layout_to_sch_col[r][c])) {
+        static_led_lit = false;
+        have_pattern_ = false;
+        return;
+    }
+    static_until_us_ = time_us_64() + (uint64_t)pat_.static_hold_ms() * 1000u;
+    static_active_ = true;
+}
+
+
+void Display::static_end() {
+    twopio_static_release();
+    static_active_ = false;
+    static_led_lit = false;
 }
 
 
@@ -316,6 +383,12 @@ void Display::enter_error_display(uint32_t slot) {
     // 20x20 + scalars), so by-value is fine. A Triggered pattern does not
     // resume after the window (exit_error_display), so its row state isn't
     // saved.
+    // An error glyph ends a single-LED hold for good: the glyph needs the
+    // scanner, and the hold does not resume after the window.
+    if (static_active_) static_end();
+    static_pending_ = false;
+    if (pat_.mode() == DisplayMode::Static) have_pattern_ = false;
+
     saved_pattern_            = pat_;
     saved_have_pattern_       = have_pattern_;
     saved_oneshot_pending_    = oneshot_pending_;
