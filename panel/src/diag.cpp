@@ -25,6 +25,7 @@ Diag::TempFilter filter_;
 uint8_t  sample_us_max_ = 0;
 uint32_t last_sample_us_ = 0;
 bool     adc_ready_     = false;
+bool     new_sample_    = false;   // for the reply tail
 
 uint8_t  resp_buf_[Diag::kReplyLen];
 bool     resp_pending_  = false;
@@ -42,6 +43,7 @@ void sample_now() {
   if (dt > 255u) dt = 255u;
   if (dt > sample_us_max_) sample_us_max_ = (uint8_t)dt;
   last_sample_us_ = t0;
+  new_sample_ = true;
 #endif
 }
 
@@ -77,6 +79,13 @@ Snapshot snapshot() {
   s.samples       = filter_.samples;
   s.sample_us_max = sample_us_max_;
   return s;
+}
+
+bool take_new_temperature(int16_t *decidegc) {
+  if (!new_sample_) return false;
+  new_sample_ = false;
+  *decidegc = raw_to_decidegc(filter_.average());
+  return true;
 }
 
 void reset_sample_timing() { sample_us_max_ = 0; }

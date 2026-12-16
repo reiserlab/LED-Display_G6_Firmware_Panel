@@ -236,7 +236,9 @@ void panel_spi_debug_inject(uint32_t delay_us, uint8_t kind) {
 // Scripted exchanges, one byte per 40 us timer tick with CS held low between
 // ticks, so the main loop sees each transaction and can feed a long reply.
 // CIPO is sampled before each rising clock edge (MODE3) and kept per step.
-struct XStep { uint8_t is_query; uint8_t n; int8_t cap; uint8_t gap_ticks; };
+struct XStep { uint8_t is_query; uint8_t n; int8_t cap; uint16_t gap_ticks; };
+// A valid 5-byte duty block (V2 0x60, slot 0, duty 0x40; even parity).
+static const uint8_t kXBlock[5] = {0x02, 0x60, 0x00, 0x00, 0x40};
 static const uint8_t kXQuery[5] = {0x83, 0x02, 0x00, 0x00, 0x00};
 static XStep   xs_steps_[12];
 static int     xs_nsteps_ = 0, xs_i_ = 0, xs_byte_ = -1, xs_wait_ = 0;
@@ -255,7 +257,11 @@ static bool xs_tick(repeating_timer_t *) {
         pad_drive(SPI_CS_PIN, false);
         xs_byte_ = 0;
     } else if (xs_byte_ < st.n) {               // one byte
-        uint8_t out = (st.is_query && xs_byte_ < 5) ? kXQuery[xs_byte_] : 0x00;
+        uint8_t out = 0x00;
+        if (xs_byte_ < 5) {
+            if (st.is_query == 1) out = kXQuery[xs_byte_];
+            else if (st.is_query == 2) out = kXBlock[xs_byte_];
+        }
         uint8_t in = 0;
         for (int bit = 7; bit >= 0; --bit) {
             pad_drive(SPI_SCK_PIN, false);
@@ -297,6 +303,22 @@ void panel_spi_debug_script(uint8_t deficit) {
     xs_i_ = 0; xs_byte_ = -1; xs_wait_ = 0;
     xs_busy_ = add_repeating_timer_us(-40, xs_tick, nullptr, &xs_timer_);
 }
+// Script: five duty blocks of `nbytes` clocked bytes each, `gap_ms` apart, each
+// with its CIPO bytes captured (caps 0..4): shows the confirmation and the
+// reply tail as the SPI hardware drives them.
+void panel_spi_debug_blocks(uint8_t nbytes, uint16_t gap_ms) {
+    if (xs_busy_) return;
+    if (nbytes < 1) nbytes = 1;
+    if (nbytes > PANEL_SPI_SCRIPT_CAP_LEN) nbytes = PANEL_SPI_SCRIPT_CAP_LEN;
+    if (gap_ms > 2000) gap_ms = 2000;
+    xs_nsteps_ = 0;
+    for (int k = 0; k < PANEL_SPI_SCRIPT_CAPS; k++) {
+        xs_steps_[xs_nsteps_++] = {2, nbytes, (int8_t)k, (uint16_t)(gap_ms * 25u)};
+        xs_cap_len_[k] = 0;
+    }
+    xs_i_ = 0; xs_byte_ = -1; xs_wait_ = 0;
+    xs_busy_ = add_repeating_timer_us(-40, xs_tick, nullptr, &xs_timer_);
+}
 bool panel_spi_debug_script_busy() { return xs_busy_; }
 const uint8_t *panel_spi_debug_script_cap(int i, uint8_t *len) {
     *len = xs_cap_len_[i];
@@ -307,6 +329,10 @@ const uint8_t *panel_spi_debug_script_cap(int i, uint8_t *len) {
 // Armed 3-byte CIPO confirmation {header, cmd, checksum}. Boot/empty sentinel
 // is {0x81, 0x00, 0x00}.
 static uint8_t tx_buf_[3] = {0x81, 0x00, 0x00};
+
+// Reply tail: the two bytes queued after the confirmation (reply_tail_logic.h).
+// 00 00 unless the messenger sets a message for the next reply.
+static uint8_t tail_[2] = {0x00, 0x00};
 
 static bool dma_ready_   = false;
 
@@ -344,13 +370,15 @@ static void spi_drain_rx() {
 
 // ----------------------------------------------------------------------------
 // Write the 3-byte CIPO confirmation into the TX FIFO so it clocks out starting
-// at byte 0 of the next transaction, followed by two 0x00 filler bytes. Must
-// run while CS is idle (FIFO writable).
+// at byte 0 of the next transaction, followed by the two reply-tail bytes
+// (00 00 unless panel_spi_set_tail() gave a message). Must run while CS is idle
+// (FIFO writable).
 //
 // The filler matters: the PL022 truncates the trailing bits of the *last* FIFO
 // byte when it underflows, so the CRC must not be last (observed without
-// padding: CRC 0x62 clocked out as 0x60). Two trailing zeros put the underflow
-// past the confirmation slot. The shortest real frame is ERROR_DISPLAY = 5
+// padding: CRC 0x62 clocked out as 0x60). Two trailing bytes put the underflow
+// past the confirmation slot; the reply tail keeps its own last two bits unused
+// for the same reason. The shortest real frame is ERROR_DISPLAY = 5
 // bytes, so all five queued bytes clock out on any valid frame and the FIFO
 // self-empties — no residue to shift the next reply.
 // ----------------------------------------------------------------------------
@@ -377,7 +405,7 @@ static void prime_tx_confirmation() {
             if ((uint32_t)(time_us_32() - t0) > 2000u) return;
             tight_loop_contents();
         }
-        hw->dr = (uint32_t) 0x00;
+        hw->dr = (uint32_t) tail_[i];
     }
 #else
     for (int i = 0; i < 3; i++) {
@@ -386,7 +414,7 @@ static void prime_tx_confirmation() {
     }
     for (int i = 0; i < 2; i++) {
         while (!spi_is_writable(SPI_INST)) { tight_loop_contents(); }
-        hw->dr = (uint32_t) 0x00;
+        hw->dr = (uint32_t) tail_[i];
     }
 #endif
 }
@@ -426,6 +454,11 @@ void panel_spi_arm_confirmation(uint8_t header, uint8_t cmd, uint8_t checksum) {
     tx_buf_[1] = cmd;
     tx_buf_[2] = checksum;
 #endif
+}
+
+void panel_spi_set_tail(uint16_t word) {
+    tail_[0] = (uint8_t)(word >> 8);
+    tail_[1] = (uint8_t)word;
 }
 
 void panel_spi_clear_confirmation() {

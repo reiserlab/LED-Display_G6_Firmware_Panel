@@ -37,6 +37,11 @@ void service_pending();
 // Current temperature state (counters zero); for the SPI_DIAG serial dump.
 Snapshot snapshot();
 
+// True when a temperature sample was taken since the last call (several
+// samples give one true); gives the smoothed value in 0.1 degC. Clears the
+// flag, so it has one consumer: the reply tail (reply_tail_logic.h).
+bool take_new_temperature(int16_t *decidegc);
+
 // Zero the longest-sample timer (SPI_DIAG 'z').
 void reset_sample_timing();
 
