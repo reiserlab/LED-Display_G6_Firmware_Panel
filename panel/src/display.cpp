@@ -416,9 +416,14 @@ void Display::enter_error_display(uint32_t slot) {
 
 void Display::rebuild_scan_data() {
     float base_on_us = bcm_base_on_us_for(pat_);   // read once (see bcm.h)
-    scan_planes_ = (scan_cfg_.mode == ScanMode::BankWindows)
-                 ? precompute_bank_data(pat_, base_on_us, scan_cfg_.window_ns)
-                 : precompute_bcm_data(pat_, base_on_us);
+    if (scan_cfg_.mode != ScanMode::BankWindows) {
+        scan_planes_ = precompute_bcm_data(pat_, base_on_us);
+    } else if (pat_.mode() == DisplayMode::Triggered && scan_cfg_.trig_set) {
+        // The Triggered table is in ns as lit: no base scaling.
+        scan_planes_ = precompute_bank_data(pat_, BCM_BASE_ON_US, scan_cfg_.trig_ns);
+    } else {
+        scan_planes_ = precompute_bank_data(pat_, base_on_us, scan_cfg_.window_ns);
+    }
     twopio_precompute(scan_planes_);
     precomputed_base_us_ = base_on_us;
 }

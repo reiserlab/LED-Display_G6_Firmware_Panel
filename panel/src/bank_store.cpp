@@ -2,141 +2,233 @@
 
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <string.h>
+#include <pico/unique_id.h>
 
+#include "constants.h"
 #include "isp.h"
 #include "panel_spi_custom.h"
 #include "scan_config.h"
 
 namespace {
 
-const char kFile[]    = "/bankwin.bin";
-const char kTmpFile[] = "/bankwin.tmp";
+using BankStore::kRecordLen;
 
-bool              stored_valid_ = false;
-BankStore::Config stored_;
-bool              store_failed_ = false;
-uint8_t           deferred_     = BankStore::kActionApply;   // kActionStore / kActionErase when due
-BankStore::Config deferred_cfg_;
+// One stored record: a 16-byte file, written through a temporary file.
+struct Slot {
+  const char *file;
+  const char *tmp;
+  bool (*check)(const uint8_t *rec, size_t len);   // tag, version, CRC, limits
+  bool    valid    = false;                // rec holds what the flash holds
+  uint8_t rec[kRecordLen] = {};
+  bool    failed   = false;                // the last store or erase failed
+  uint8_t deferred = BankStore::kActionApply;   // kActionStore / kActionErase when due
+  uint8_t deferred_rec[kRecordLen] = {};
+};
+
+bool check_std(const uint8_t *r, size_t n)  { BankStore::Config c; return BankStore::unpack_record(r, n, c); }
+bool check_trig(const uint8_t *r, size_t n) { uint16_t w[Bank::kNumBanks]; return BankStore::unpack_trig_record(r, n, w); }
+bool check_info(const uint8_t *r, size_t n) { BankStore::Info i; return BankStore::unpack_info_record(r, n, i); }
+
+Slot std_slot_  {"/bankwin.bin",   "/bankwin.tmp",   check_std};
+Slot trig_slot_ {"/trigwin.bin",   "/trigwin.tmp",   check_trig};
+Slot info_slot_ {"/panelinfo.bin", "/panelinfo.tmp", check_info};
+Slot *const slots_[] = {&std_slot_, &trig_slot_, &info_slot_};
 
 uint8_t resp_buf_[BankStore::kReplyLen];
 bool    resp_pending_ = false;
 
-BankStore::Config from_scan(const ScanConfig &s) {
+// Read and check the record in `path`. False if it is missing or not valid.
+bool read_record(const Slot &s, const char *path, uint8_t out[kRecordLen]) {
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+  uint8_t rec[kRecordLen + 1];
+  size_t n = f.read(rec, sizeof(rec));      // one byte more, to see a long file
+  f.close();
+  if (!s.check(rec, n)) return false;
+  memcpy(out, rec, kRecordLen);
+  return true;
+}
+
+void load(Slot &s) { s.valid = read_record(s, s.file, s.rec); }
+
+void defer(Slot &s, uint8_t action, const uint8_t *rec) {
+  s.deferred = action;
+  if (rec) memcpy(s.deferred_rec, rec, kRecordLen);
+}
+
+void service(Slot &s) {
+  if (s.deferred == BankStore::kActionApply) return;
+  uint8_t action = s.deferred;
+  s.deferred = BankStore::kActionApply;
+
+  if (action == BankStore::kActionErase) {
+    // No mount means nothing was read at boot either, but it does not prove
+    // the flash holds no record: report that as a failure. (An unformatted
+    // region is not formatted just to erase from it.)
+    s.failed = true;
+    if (!Isp::fs_mount(false)) return;
+    LittleFS.remove(s.tmp);
+    if (!LittleFS.exists(s.file) || LittleFS.remove(s.file)) {
+      s.valid  = false;
+      s.failed = false;
+    }
+    return;
+  }
+
+  // Storing what is already stored: no flash write.
+  if (s.valid && memcmp(s.rec, s.deferred_rec, kRecordLen) == 0) { s.failed = false; return; }
+
+  // Write the new record beside the old one, check it, then rename it over
+  // the old one (one atomic step in LittleFS): a power loss at any point
+  // leaves the old record or the new one, never an empty file.
+  s.failed = true;
+  if (!Isp::fs_mount(true)) return;
+  File f = LittleFS.open(s.tmp, "w");
+  if (!f) return;
+  size_t n = f.write(s.deferred_rec, kRecordLen);
+  f.close();
+  uint8_t back[kRecordLen];
+  if (n != kRecordLen || !read_record(s, s.tmp, back)
+      || memcmp(back, s.deferred_rec, kRecordLen) != 0) {
+    LittleFS.remove(s.tmp);                 // old record untouched
+    return;
+  }
+  if (!LittleFS.rename(s.tmp, s.file)) {
+    LittleFS.remove(s.tmp);
+    return;
+  }
+  // Report what the flash holds now, not what was sent.
+  s.valid = read_record(s, s.file, back);
+  if (s.valid) {
+    memcpy(s.rec, back, kRecordLen);
+    s.failed = memcmp(back, s.deferred_rec, kRecordLen) != 0;
+  }
+}
+
+void set_std(ScanConfig &s, const BankStore::Config &c) {
+  s.mode = c.mode ? ScanMode::BankWindows : ScanMode::Legacy;
+  for (int k = 0; k < Bank::kNumBanks; k++) s.window_ns[k] = c.window_ns[k];
+}
+
+BankStore::Config std_of(const ScanConfig &s) {
   BankStore::Config c;
   c.mode = (s.mode == ScanMode::BankWindows) ? 1 : 0;
   for (int k = 0; k < Bank::kNumBanks; k++) c.window_ns[k] = s.window_ns[k];
   return c;
 }
 
-ScanConfig to_scan(const BankStore::Config &c) {
-  ScanConfig s;
-  s.mode = c.mode ? ScanMode::BankWindows : ScanMode::Legacy;
-  for (int k = 0; k < Bank::kNumBanks; k++) s.window_ns[k] = c.window_ns[k];
-  return s;
+// The Triggered windows the scan uses for `s`: its table, or the derived one.
+void trig_of(const ScanConfig &s, uint16_t out[Bank::kNumBanks]) {
+  if (s.trig_set) {
+    for (int k = 0; k < Bank::kNumBanks; k++) out[k] = s.trig_ns[k];
+  } else {
+    BankStore::derive_trig(s.window_ns, BCM_TRIGGERED_BASE_ON_US / BCM_BASE_ON_US, out);
+  }
 }
 
-bool apply(const BankStore::Config &c) {
-  return scan_config_request(to_scan(c)) == ScanConfigResult::Ok;
-}
+bool apply(const ScanConfig &s) { return scan_config_request(s) == ScanConfigResult::Ok; }
 
 }  // namespace
 
 namespace BankStore {
 
-// Read and check the record in `path`. False if it is missing or not valid.
-static bool read_record(const char *path, Config &c) {
-  File f = LittleFS.open(path, "r");
-  if (!f) return false;
-  uint8_t rec[kRecordLen + 1];
-  size_t n = f.read(rec, sizeof(rec));      // one byte more, to see a long file
-  f.close();
-  return unpack_record(rec, n, c);
-}
-
 void boot_load() {
-  if (!Isp::fs_mount(false)) return;        // unformatted region: no record
+  if (!Isp::fs_mount(false)) return;        // unformatted region: no records
+  for (Slot *s : slots_) load(*s);
+  if (!std_slot_.valid && !trig_slot_.valid) return;   // keep the build default
+  ScanConfig cfg;                           // build default
   Config c;
-  if (!read_record(kFile, c)) return;       // none, or bad: keep the build default
-  stored_valid_ = true;
-  stored_ = c;
-  apply(c);
+  if (std_slot_.valid && unpack_record(std_slot_.rec, kRecordLen, c)) set_std(cfg, c);
+  if (trig_slot_.valid && unpack_trig_record(trig_slot_.rec, kRecordLen, cfg.trig_ns))
+    cfg.trig_set = true;
+  apply(cfg);
 }
 
 bool handle_set(const uint8_t *payload) {
   uint8_t action;
   Config c;
   if (!parse_set(payload, action, c)) return false;
-  if (action == kActionErase) c = from_scan(ScanConfig{});   // build default
-  if (!apply(c)) return false;              // scan request queue full
+  ScanConfig cfg = scan_config_requested();   // keeps the Triggered table
+  if (action == kActionErase) c = std_of(ScanConfig{});   // build default
+  set_std(cfg, c);
+  if (!apply(cfg)) return false;            // scan request queue full
   if (action != kActionApply) {
-    deferred_ = action;
-    deferred_cfg_ = c;
+    uint8_t rec[kRecordLen];
+    pack_record(c, rec);
+    defer(std_slot_, action, rec);
   }
   return true;
 }
 
-bool deferred_pending() { return deferred_ != kActionApply; }
-
-void service_deferred() {
-  if (deferred_ == kActionApply) return;
-  uint8_t action = deferred_;
-  deferred_ = kActionApply;
-
-  if (action == kActionErase) {
-    // No mount means nothing was read at boot either, but it does not prove
-    // the flash holds no record: report that as a failure. (An unformatted
-    // region is not formatted just to erase from it.)
-    store_failed_ = true;
-    if (!Isp::fs_mount(false)) return;
-    LittleFS.remove(kTmpFile);
-    if (!LittleFS.exists(kFile) || LittleFS.remove(kFile)) {
-      stored_valid_ = false;
-      store_failed_ = false;
-    }
-    return;
+bool handle_set_trig(const uint8_t *payload) {
+  uint8_t action;
+  uint16_t w[Bank::kNumBanks] = {0, 0, 0, 0};
+  if (!parse_set_trig(payload, action, w)) return false;
+  ScanConfig cfg = scan_config_requested();   // keeps mode and standard table
+  cfg.trig_set = (action != kActionErase);
+  for (int k = 0; k < Bank::kNumBanks; k++) cfg.trig_ns[k] = w[k];
+  if (!apply(cfg)) return false;
+  if (action != kActionApply) {
+    uint8_t rec[kRecordLen];
+    pack_trig_record(w, rec);
+    defer(trig_slot_, action, rec);
   }
-
-  // Storing what is already stored: no flash write.
-  if (stored_valid_ && same(stored_, deferred_cfg_)) { store_failed_ = false; return; }
-
-  // Write the new record beside the old one, check it, then rename it over
-  // the old one (one atomic step in LittleFS): a power loss at any point
-  // leaves the old record or the new one, never an empty file.
-  store_failed_ = true;
-  if (!Isp::fs_mount(true)) return;
-  uint8_t rec[kRecordLen];
-  pack_record(deferred_cfg_, rec);
-  File f = LittleFS.open(kTmpFile, "w");
-  if (!f) return;
-  size_t n = f.write(rec, sizeof(rec));
-  f.close();
-  Config c;
-  if (n != sizeof(rec) || !read_record(kTmpFile, c) || !same(c, deferred_cfg_)) {
-    LittleFS.remove(kTmpFile);              // old record untouched
-    return;
-  }
-  if (!LittleFS.rename(kTmpFile, kFile)) {
-    LittleFS.remove(kTmpFile);
-    return;
-  }
-  // Report what the flash holds now, not what was sent.
-  stored_valid_ = read_record(kFile, c);
-  if (stored_valid_) {
-    stored_ = c;
-    store_failed_ = !same(c, deferred_cfg_);
-  }
+  return true;
 }
 
-void arm_reply() {
-  State s;
-  s.active        = from_scan(scan_config_requested());
-  s.applied       = scan_config_applied();
-  s.stored_valid  = stored_valid_;
-  s.stored        = stored_;
-  s.build_default = from_scan(ScanConfig{});
-  s.store_failed  = store_failed_;
-  pack_reply(s, 0, resp_buf_);
+bool handle_set_info(const uint8_t *payload) {
+  uint8_t action;
+  Info info;
+  if (!parse_set_info(payload, action, info)) return false;
+  uint8_t rec[kRecordLen];
+  pack_info_record(info, rec);
+  defer(info_slot_, action, rec);
+  return true;
+}
+
+bool deferred_pending() {
+  for (Slot *s : slots_) if (s->deferred != kActionApply) return true;
+  return false;
+}
+
+void service_deferred() {
+  for (Slot *s : slots_) service(*s);
+}
+
+bool arm_reply(uint8_t page) {
+  const ScanConfig &cfg = scan_config_requested();
+  if (page == kPageStd) {
+    State s;
+    s.active        = std_of(cfg);
+    s.applied       = scan_config_applied();
+    s.stored_valid  = std_slot_.valid && unpack_record(std_slot_.rec, kRecordLen, s.stored);
+    s.build_default = std_of(ScanConfig{});
+    s.store_failed  = std_slot_.failed;
+    pack_reply(s, 0, resp_buf_);
+  } else if (page == kPageTrig) {
+    TrigState s;
+    s.set          = cfg.trig_set;
+    trig_of(cfg, s.active);
+    s.applied      = scan_config_applied();
+    s.stored_valid = trig_slot_.valid && unpack_trig_record(trig_slot_.rec, kRecordLen, s.stored);
+    s.store_failed = trig_slot_.failed;
+    pack_trig_reply(s, 0, resp_buf_);
+  } else if (page == kPageInfo) {
+    pico_unique_board_id_t id;
+    pico_get_unique_board_id(&id);
+    Info info;
+    bool valid = info_slot_.valid && unpack_info_record(info_slot_.rec, kRecordLen, info);
+    uint16_t trig[Bank::kNumBanks];
+    trig_of(cfg, trig);
+    Config c = std_of(cfg);
+    pack_info_reply(id.id, scan_config_applied(), valid, info, info_slot_.failed,
+                    config_crc(c.mode, c.window_ns, cfg.trig_set, trig), 0, resp_buf_);
+  } else {
+    return false;
+  }
   resp_pending_ = true;
+  return true;
 }
 
 bool response_pending() { return resp_pending_; }

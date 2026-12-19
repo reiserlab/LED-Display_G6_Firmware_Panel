@@ -105,7 +105,15 @@ T1, T2, T3), so at most 5 LEDs conduct (row current ≤ ~0.12 A).
 - **Arena commands** (v3 header; `src/bank_store_logic.h`): `0x05` sets the
   mode and table, optionally storing them on the panel (a small LittleFS record
   that outlives firmware updates; action 2 erases it); `0x06` reads back the
-  active and stored configuration.
+  active and stored configuration (page 0), the Triggered table (page 1) and
+  the panel identity (page 2: chip id, stored panel-info label, configuration
+  checksum).
+- **Triggered table** (`0x07`): four on-times in ns at duty 255, used as they
+  are for Triggered patterns in bank-window mode (2P line sync); 0 keeps a bank
+  dark. Not set: the standard table / 3, as before. The limits are the scan's
+  (45 us per window, 48 us in total), not a rig's: the host must check the sum
+  against the scanner's gap and line period. `0x08` stores a panel-info label
+  (type code, board serial, date). Both are separate stored records.
 - **Not built yet:** per-row droop compensation (scale
   each window's delays by a gain indexed by the LEDs lit in that row and bank —
   the hook is marked in `precompute_bank_data()`); giving single-bank rows the
