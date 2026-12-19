@@ -34,6 +34,13 @@ ScanConfigResult scan_config_request(const ScanConfig &cfg) {
         case Bank::WindowCheck::TotalTooLong:  return ScanConfigResult::TotalTooLong;
         case Bank::WindowCheck::Ok:            break;
     }
+    if (cfg.trig_set) {
+        switch (Bank::check_trig_windows(cfg.trig_ns)) {
+            case Bank::WindowCheck::WindowTooLong: return ScanConfigResult::WindowTooLong;
+            case Bank::WindowCheck::TotalTooLong:  return ScanConfigResult::TotalTooLong;
+            case Bank::WindowCheck::Ok:            break;
+        }
+    }
     if (!s_ready) return ScanConfigResult::QueueFull;
     ScanConfigMsg m{cfg, s_requested_gen + 1};
     if (!queue_try_add(&s_queue, &m)) return ScanConfigResult::QueueFull;

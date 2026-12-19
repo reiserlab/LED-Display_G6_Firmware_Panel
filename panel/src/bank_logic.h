@@ -63,6 +63,16 @@ inline WindowCheck check_windows(const uint16_t w[kNumBanks]) {
     return WindowCheck::Ok;
 }
 
+// Triggered table (bank_store_logic.h): the same limits. They are what the
+// scan is proven to drive, not what a rig allows: a Triggered row must end
+// inside the scanner's turnaround gap and before the next trigger edge (an
+// edge that falls while a row is still lit is not seen, so that row slot is
+// skipped). The firmware does not know a rig's gap or line rate; the host
+// must check the sum of the table against them.
+inline WindowCheck check_trig_windows(const uint16_t w[kNumBanks]) {
+    return check_windows(w);
+}
+
 // Window length in PIO cycles at duty 255. base_scale = BCM base in use / the
 // 3.0 µs base the table is specified at (1.0 for Persistent/Oneshot/Gated).
 inline uint32_t window_cycles(uint16_t window_ns, uint32_t cycles_per_us,
