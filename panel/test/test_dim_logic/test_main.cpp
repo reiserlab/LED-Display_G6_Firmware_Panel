@@ -254,6 +254,71 @@ void test_reserved_bits() {
   TEST_ASSERT_EQUAL_UINT32(Bank::kBankMask[1], u.mask[1]);
 }
 
+// Row lengths of the tables the bench requests use:
+// row = 15 x (the four unit ON times + 4 x 2 cycles) + 10 cycles.
+void test_bench_row_lengths() {
+  struct { uint16_t t[4]; uint32_t cycles; } rows[] = {
+      {{513, 660, 1073, 753}, 6880},   // 45.87 us: the full-brightness table
+      {{173, 207, 327, 227}, 2230},    // 14.87 us
+      {{133, 153, 233, 160}, 1660},    // 11.07 us
+      {{73, 67, 93, 60}, 790},         //  5.27 us
+      {{33, 33, 33, 33}, 430},         //  2.87 us: the floor
+      {{53, 47, 73, 153}, 865},        //  5.77 us: the v0.4 build's default (platformio.ini)
+      {{0, 0, 0, 60}, 15 * (3 * 7 + 9 + 2) + 10},   // a dark bank still takes 7 cycles a round
+  };
+  for (const auto &r : rows) {
+    TEST_ASSERT_TRUE(table_valid(r.t, 150));
+    TEST_ASSERT_EQUAL_UINT32(r.cycles, row_cycles(units_for(r.t, 150)));
+  }
+}
+
+// Triggered dim frames take their unit pulses from the Triggered window
+// table: a 15th of each window. The row a trigger edge lights is then
+// 15 x 4 x 2 cycles + 10 = 130 cycles (0.87 us) longer than the windows
+// themselves; the normal scan's row is 16 x 2 + 10 = 42 cycles longer.
+void test_triggered_units_from_windows() {
+  TEST_ASSERT_EQUAL_UINT32(0, unit_on_cycles_of_window(0, 150));      // bank dark
+  TEST_ASSERT_EQUAL_UINT32(5, unit_on_cycles_of_window(1, 150));      // floor: 5 cycles
+  TEST_ASSERT_EQUAL_UINT32(5, unit_on_cycles_of_window(500, 150));    // 33.3 ns unit
+  TEST_ASSERT_EQUAL_UINT32(26, unit_on_cycles_of_window(2600, 150));  // 173.3 ns unit
+  TEST_ASSERT_EQUAL_UINT32(77, unit_on_cycles_of_window(7700, 150));
+  TEST_ASSERT_EQUAL_UINT32(450, unit_on_cycles_of_window(45000, 150));
+
+  struct { uint16_t w[4]; uint32_t cycles; } rows[] = {
+      {{2600, 3100, 4900, 3400}, 2230},     // the units 173 207 327 227: 14.87 us
+      {{2000, 2300, 3500, 2400}, 1660},     // 133 153 233 160: 11.07 us
+      {{1100, 1000, 1400, 900}, 790},       // 73 67 93 60
+      {{500, 500, 500, 500}, 430},          // the floor
+      {{7700, 9900, 16100, 11300}, 6880},   // the v0.5 standard table: 45.87 us
+      {{2567, 3300, 5367, 3767}, 15 * (26 + 33 + 54 + 38 + 8) + 10},   // v0.5 standard / 3: 15.97 us
+      {{0, 0, 0, 900}, 15 * (3 * 7 + 9 + 2) + 10},
+      // One lit bank of 16 us: 18.37 us, where the normal scan's row is
+      // 2400 + 8 + 3 x 28 + 10 = 2502 cycles = 16.68 us. Every dark bank
+      // costs the counted row 15 x 7 cycles against 4 x 7.
+      {{0, 0, 0, 16000}, 2755},
+  };
+  for (const auto &r : rows) {
+    Units u = units_for_windows(r.w, 150);
+    TEST_ASSERT_EQUAL_UINT32(r.cycles, row_cycles(u));
+    for (int k = 0; k < 4; k++) {
+      TEST_ASSERT_EQUAL_HEX32(r.w[k] ? Bank::kBankMask[k] : 0u, u.mask[k]);
+    }
+  }
+  // The same units as the dim unit table with a 15th of each window.
+  const uint16_t w[4] = {2600, 3100, 4900, 3400}, t[4] = {173, 207, 327, 227};
+  Units a = units_for_windows(w, 150), b = units_for(t, 150);
+  for (int k = 0; k < 4; k++) TEST_ASSERT_EQUAL_UINT32(b.delay[k], a.delay[k]);
+
+  // A Triggered table the limits allow (each window up to 45 us, 48 us in
+  // all) can make a counted row over the 48 us budget: dark, shortest row.
+  const uint16_t over[4] = {12000, 12000, 12000, 11800};
+  Units d = units_for_windows(over, 150);
+  for (int k = 0; k < 4; k++) TEST_ASSERT_EQUAL_HEX32(0u, d.mask[k]);
+  TEST_ASSERT_EQUAL_UINT32(430, row_cycles(d));
+  const uint16_t under[4] = {12000, 12000, 12000, 11000};   // 47.0 us of windows: 47.87 us row
+  TEST_ASSERT_EQUAL_HEX32(Bank::kBankMask[0], units_for_windows(under, 150).mask[0]);
+}
+
 void test_phases_are_distinct_and_in_range() {
   bool seen[256] = {};
   for (int r = 0; r < 20; r++) {
@@ -280,6 +345,8 @@ int main(int, char **) {
   RUN_TEST(test_row_budget);
   RUN_TEST(test_reserved_bits);
   RUN_TEST(test_default_table);
+  RUN_TEST(test_bench_row_lengths);
+  RUN_TEST(test_triggered_units_from_windows);
   RUN_TEST(test_phases_are_distinct_and_in_range);
   return UNITY_END();
 }

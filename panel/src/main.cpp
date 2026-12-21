@@ -722,7 +722,11 @@ void setup() {
     messenger.initialize();
     Serial.println("[boot] G6 panel core0 ready (ISP firmware)");
 #if PANEL_CONSOLE
+#if DIM_SCAN_TEST
+    Serial.println("[boot] bench console (pico_v031_dimcon): type ? for help");
+#else
     Serial.println("[boot] bench console (pico_v031_bankwin): type ? for help");
+#endif
 #endif
 #endif
 #endif

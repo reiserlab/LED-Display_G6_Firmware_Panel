@@ -99,12 +99,13 @@ int precompute_bank_data(Pattern &pat, float base_on_us, const uint16_t window_n
 #if DIM_SCAN_TEST
 // Dim scan (dim_logic.h): build bcm_plane_data[] for `pat` as 15 rounds of
 // four unit pulses (60 planes); a pixel at gray level g is lit in g rounds.
-// `table` is the dim unit table (unit width in ns); a table over the row
-// budget or with a reserved bit set is dark.
+// `units` are the four unit pulses: Dim::units_for() of the dim unit table,
+// or Dim::units_for_windows() of the Triggered table for a Triggered frame
+// (both give dark units for a table they do not accept).
 // The duty byte is not used here (it is the row density, applied by
 // Display); duty 0 is still strict-off.
 // Returns the planes per row (Dim::kPlanes).
-int precompute_dim_data(Pattern &pat, const uint16_t table[4]);
+int precompute_dim_data(Pattern &pat, const Dim::Units &units);
 #endif
 
 #if FRAME_FAST_PATH

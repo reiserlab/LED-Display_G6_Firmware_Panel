@@ -114,8 +114,8 @@ class Display {
         // Dim scan (dim_logic.h, test build). dim_scan_ is set by
         // rebuild_scan_data() when the scan data are dim-scan planes (the
         // frame came with a dim display command); dim_acc_ is the per-row
-        // density accumulator (never reset, so a new frame or duty does not
-        // restart the rows in phase).
+        // density accumulator of Persistent and Gated dim frames (never
+        // reset, so a new frame or duty does not restart the rows in phase).
         bool     dim_scan_   = false;
         uint16_t dim_acc_[PANEL_SIZE] = {};
         bool dim_scan_frame();
@@ -130,11 +130,13 @@ class Display {
         // long as scan plus that work fit in one period. scan_due() lets a
         // Persistent pattern go back to the queue while more than a short
         // slice of the period is left, so a frame that arrives during the
-        // wait is built in it.
+        // wait is built in it. A Gated pattern keeps the period the same
+        // way while its gate is HIGH (show_gated()).
         bool     pace_armed_    = false;
         uint32_t pace_start_us_ = 0;
         bool     pace_persistent_ = false;   // the scan at pace_start_us_ was a Persistent one
         bool scan_due();
+        void pace_wait();
         // pat_ has been scanned by show() at least once (frames_skipped_).
         // True for patterns that did not come from the display queue.
         bool     pat_scanned_ = true;

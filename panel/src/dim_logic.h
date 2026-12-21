@@ -18,35 +18,60 @@
 //     bench showed that 400 and 1000 ns more between rounds change nothing
 //     (10-10 bench 2026-12-20; measured with the gap plane, which made the
 //     shortest spacing 200 ns).
-//   - Density (Persistent patterns only): a row is scanned in `duty` of every
-//     255 scan periods, evenly spaced, and the 20 rows are staggered so the
-//     panel does not flash as a whole. Each LED is then lit at scan rate x
-//     duty/255 (967 Hz x duty/255), so duty 53 is about 200 Hz per LED. The
-//     duty byte does NOT change the pulse width in this scan.
+//   - Density (Persistent and Gated patterns): a row is scanned in `duty` of
+//     every 255 scan periods, evenly spaced, and the 20 rows are staggered so
+//     the panel does not flash as a whole. Each LED is then lit at scan rate x
+//     duty/255 (1000 Hz x duty/255), so duty 51 is 200 Hz per LED. The
+//     duty byte does NOT change the pulse width in this scan. Gated: the
+//     periods are scanned while the gate is HIGH, as in the normal scan.
+//     As there, a scan the gate cuts short starts again at row 0 on the
+//     next HIGH level, so HIGH times shorter than a scan light the first
+//     rows only; with a density below 255 the rows whose turn was cut off
+//     lose it. Gated is for HIGH times of many scan periods.
 //   - One-shot patterns: every row once per frame received, no density (any
 //     duty but 0). The light is locked to the controller's refresh rate.
+//   - Triggered patterns: one row per trigger edge, as in the normal scan; no
+//     density (any duty but 0). Each LED is lit at trigger rate / 20. The
+//     dim unit table is NOT used: the unit pulse of a bank is a 15th of its
+//     Triggered window (bank_store_logic.h: the 0x07 table, or the standard
+//     table / 3 when none is set), so level 15 lights a bank for its
+//     Triggered window, as the normal scan does at duty 255, and the row
+//     stays tied to the Triggered table. THE ROW IS LONGER than the normal
+//     Triggered row with the same table, and not by a fixed amount: it is
+//     row_cycles() = 15 x (sum over the banks of: unit ON cycles + 2 for a
+//     lit bank, 7 for a bank with window 0) + 10 cycles. With four lit
+//     banks that is the windows + 0.87 us (normal scan: + 0.28 us), give or
+//     take the rounding of each unit to a cycle; every dark bank adds
+//     another 0.51 us (15 empty planes against the normal scan's 4), so
+//     one lit bank of 16 us makes an 18.37 us row where the normal scan
+//     makes 16.68 us. A table checked against a rig's window for the
+//     normal scan is therefore NOT checked for a dim frame: the host has to
+//     check this row, plus the trigger latency, against the window and the
+//     line period. The duty byte does not shorten it. A table whose
+//     counted row is over the 48 us budget is dark. To dim a Triggered
+//     frame, set a shorter Triggered table (0x07, session-only).
 //   - Unit pulse width: per bank, in ns as lit. It sets the range and has to be
 //     calibrated once (width is not a proportional control). 0 keeps the bank
 //     dark; below 5 clock cycles (33 ns) it is 33 ns.
 //
 // Light of a pixel = (light of one unit pulse) x gray level x lit row slots
-// per second (Persistent: scan rate x duty/255; One-shot: the refresh rate).
+// per second (Persistent and Gated-while-HIGH: scan rate x duty/255;
+// One-shot: the refresh rate; Triggered: trigger rate / 20).
 // The counts are exact, so the light is proportional to each of them.
 //
 // TEST-BUILD CONTROL, per frame: the display command says which scan shows
-// the frame. Two new commands, payload exactly as 0x30 / 0x31 (V1 header):
+// the frame. Four new commands, payload exactly as 0x30 to 0x33 (V1 header):
 //     0x34  Gray_16, One-shot, dim scan
 //     0x35  Gray_16, Persistent, dim scan (duty byte = row density)
-// (the One-shot / Persistent command + 4; the low 2 bits stay the display
-// mode, which the arena controller writes into every frame command). Every
-// other display command, the stored-frame commands, the ISP indicators and
-// the error glyphs run the normal scan, on the same image, with nothing to
-// switch between them. There is no dim scan for Triggered and Gated:
-//     0x36, 0x37  the same frame in Triggered / Gated: accepted, shown DARK
-// so a dim frame never lights on the normal scan and raises no error when
-// the controller's display mode is 2 or 3. Firmware without the dim scan
-// does not know 0x34 / 0x35 and shows an error glyph (normal brightness, 3 s)
-// instead of the frame.
+//     0x36  Gray_16, Triggered, dim scan (duty byte: 0 = dark, else no effect)
+//     0x37  Gray_16, Gated, dim scan (duty byte = row density)
+// (the normal command + 4; the low 2 bits stay the display mode, which the
+// arena controller writes into every frame command). Every other display
+// command, the stored-frame commands, the ISP indicators and the error
+// glyphs run the normal scan, on the same image, with nothing to switch
+// between them. (Images before 2026-12-21 accepted 0x36 / 0x37 and showed
+// them dark.) Firmware without the dim scan does not know 0x34 to 0x37 and
+// shows an error glyph (normal brightness, 3 s) instead of the frame.
 //
 // DIM UNIT TABLE: four values, one per bank, read as
 //     bits 0..11   unit pulse width in ns (0..4095)
@@ -214,6 +239,27 @@ inline bool table_valid(const uint16_t table[Bank::kNumBanks], uint32_t cycles_p
 inline Units units_for(const uint16_t table[Bank::kNumBanks], uint32_t cycles_per_us) {
     if (!table_valid(table, cycles_per_us)) return Units{};
     return decode_units(table, cycles_per_us);
+}
+
+// Triggered dim frames: the units from a window table (ns a bank is lit per
+// row at level 15; the Triggered table). Unit pulse = window / 15, nearest
+// cycle, never below the 5 cycles the column program needs; window 0 keeps
+// the bank dark. A table whose row is over the budget is dark.
+inline uint32_t unit_on_cycles_of_window(uint32_t window_ns, uint32_t cycles_per_us) {
+    if (window_ns == 0) return 0;
+    uint32_t c = (window_ns * cycles_per_us + 500u * kRounds) / (1000u * kRounds);
+    return (c < Bank::kOnOverheadCycles) ? Bank::kOnOverheadCycles : c;
+}
+
+inline Units units_for_windows(const uint16_t window_ns[Bank::kNumBanks], uint32_t cycles_per_us) {
+    Units u{};
+    for (int k = 0; k < Bank::kNumBanks; k++) {
+        uint32_t on = unit_on_cycles_of_window(window_ns[k], cycles_per_us);
+        u.mask[k]  = on ? Bank::kBankMask[k] : 0u;
+        u.delay[k] = Bank::pio_delay(on);
+    }
+    if (!row_fits(u, cycles_per_us)) return Units{};
+    return u;
 }
 
 // Add one pixel (schematic column, pulse count) to its row's per-round column

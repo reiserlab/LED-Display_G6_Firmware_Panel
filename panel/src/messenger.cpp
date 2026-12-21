@@ -406,7 +406,7 @@ Messenger::Messenger(queue_t &display_queue, queue_t &error_request_queue)
             [this](Message &msg){this -> on_cmd_display_gray_16(msg);}
     });
 
-    // Dim frame in Triggered / Gated: accepted, shown dark (message.cpp).
+    // Dim frame in Triggered / Gated (message.cpp).
     cmd_umap_.insert( {
             CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED,
             [this](Message &msg){this -> on_cmd_display_gray_16(msg);}

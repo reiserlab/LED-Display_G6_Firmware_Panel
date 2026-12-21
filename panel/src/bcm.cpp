@@ -243,7 +243,7 @@ int precompute_bank_data(Pattern &pat, float base_on_us, const uint16_t window_n
 
 
 #if DIM_SCAN_TEST
-int precompute_dim_data(Pattern &pat, const uint16_t table[4]) {
+int precompute_dim_data(Pattern &pat, const Dim::Units &units) {
     if (pat.duty_cycle() == 0) {
         zero_planes_from(0);
         return Dim::kPlanes;
@@ -254,7 +254,6 @@ int precompute_dim_data(Pattern &pat, const uint16_t table[4]) {
         return Dim::kPlanes;
     }
     bool gray2 = (pat.gray_level() == GrayLevel::Gray_2);
-    Dim::Units units = Dim::units_for(table, cycles_per_us);
 
     // Per schematic row: the 60 planes straight from the row's level masks
     // (plane_build.h). The same table as Dim::add_pixel() + Dim::row_planes()
@@ -269,7 +268,6 @@ int precompute_dim_data(Pattern &pat, const uint16_t table[4]) {
     zero_planes_from(Dim::kPlanes);        // nothing to zero: records 60 planes in use
 #else
     bool gray2 = (pat.gray_level() == GrayLevel::Gray_2);
-    Dim::Units units = Dim::units_for(table, cycles_per_us);
 
     // Column word per schematic row and round: the pixels with more pulses
     // than the round's number. (Core 1 only, so a static buffer is safe.)

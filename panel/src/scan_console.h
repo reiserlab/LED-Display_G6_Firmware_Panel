@@ -38,9 +38,12 @@ void panel_console_poll();
 //   G<op>,<duty>,<rate>,<ms>[,<level>]   frame source: two built-in Gray_16
 //            frames in turn (left half lit, right half lit, at <level>,
 //            default 15) with display command <op> (hex: 30 31 34 35), <rate>
-//            frames a second for <ms> ms (rate x ms / 1000 frames), then the
-//            'S' lines for that run. The last frame stays up. <rate> 0 sends
-//            the first frame once.
+//            frames a second for <ms> ms (rate x ms / 1000 frames, rounded
+//            down, at least one), then the 'S' lines for that run: from the
+//            first frame to three scan periods after the last (the scan
+//            counts are approximate: the statistics are reset and read while
+//            the scan core runs). The last frame stays up. <rate> 0 sends the
+//            first frame once.
 // usb_bridge_take() is called by Messenger::update() in place of the SPI
 // read: it fills `msg` and returns true when a console message is due. The
 // message then runs through the same checks and handlers as one received

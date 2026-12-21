@@ -110,7 +110,11 @@ bool scan_console_command(const String &line) {
 #endif
 
 static void print_help() {
+#if DIM_SCAN_TEST
+    Serial.println("G6 panel bench console (pico_v031_dimcon; production SPI ingest):");
+#else
     Serial.println("G6 panel bench console (pico_v031_bankwin; production SPI ingest):");
+#endif
     Serial.println("  B          scan mode + window table");
     Serial.println("  B0 / B1    legacy scan / bank windows (LAB-286)");
     Serial.println("  W          window table");
@@ -179,8 +183,8 @@ static size_t   s_inj_len = 0;            // a whole message waiting, 0 = none
 
 static bool     s_gen_on = false;
 static uint8_t  s_gen_op = 0, s_gen_duty = 0, s_gen_level = 15;
-static uint32_t s_gen_period_us = 0, s_gen_sent = 0, s_gen_late = 0;
-static uint64_t s_gen_next_us = 0, s_gen_end_us = 0;
+static uint32_t s_gen_rate = 0, s_gen_total = 0, s_gen_sent = 0, s_gen_late = 0;
+static uint64_t s_gen_start_us = 0, s_gen_last_us = 0;
 
 // One of the two frames of the source: Gray_16, 20 rows of 10 bytes (two
 // pixels a byte, layout order); frame 0 lights the left half, frame 1 the
@@ -202,10 +206,17 @@ static void gen_fill(Message &msg, int which) {
 bool usb_bridge_take(Message &msg) {
     if (s_gen_on) {
         uint64_t now = time_us_64();
-        // Frames are due at next, next + period, ... and only those before
-        // the end time are sent (rate x ms / 1000 frames). The last frame
-        // stays up (Persistent) until the next command.
-        if (s_gen_next_us >= s_gen_end_us) {
+        // s_gen_total frames (rate x ms / 1000, rounded down, at least one),
+        // frame i due at start + i / rate: no rounding error builds up at a
+        // rate that does not divide 1 000 000. The last frame stays up
+        // (Persistent) until the next command.
+        if (s_gen_sent >= s_gen_total) {
+            // All frames handed over. Give the scan core three periods from
+            // the handing over of the last one to show it before the
+            // statistics are read. Waited out here (a lone panel has nothing
+            // else for core 0 to do), not by returning: that would send
+            // Messenger to its SPI read and its 5 ms timeout.
+            while (time_us_64() < s_gen_last_us + 3u * display_target_period_us) tight_loop_contents();
             s_gen_on = false;
             Serial.print("GEN done frames="); Serial.print(s_gen_sent);
             Serial.print(" late="); Serial.println(s_gen_late);
@@ -214,11 +225,17 @@ bool usb_bridge_take(Message &msg) {
         }
         // A lone panel has nothing else for core 0 to do: wait here for the
         // frame's time, so the frames are evenly spaced.
-        if (now > s_gen_next_us + 100) s_gen_late++;
-        while (time_us_64() < s_gen_next_us) tight_loop_contents();
-        s_gen_next_us += s_gen_period_us;
+        uint64_t due = s_gen_start_us + (uint64_t)s_gen_sent * 1000000u / s_gen_rate;
+        if (now > due + 100) s_gen_late++;
+        while (time_us_64() < due) tight_loop_contents();
+        // The statistics of the run start with its first frame. (Reset and
+        // read from this core while the scan core runs and counts: a scan in
+        // flight at either end can fall on either side, so the scan counts
+        // of a run are approximate, not a delivery count.)
+        if (s_gen_sent == 0) display_reset_scan_stats();
         gen_fill(msg, (int)(s_gen_sent & 1u));
         s_gen_sent++;
+        s_gen_last_us = time_us_64();
         return true;
     }
     if (s_inj_len) {
@@ -309,10 +326,11 @@ static void handle_gen(const char *p) {
         Serial.println("G one frame queued");
         return;
     }
-    s_gen_period_us = (uint32_t)(1000000UL / v[1]);
-    display_reset_scan_stats();
-    s_gen_next_us = time_us_64() + 2000;
-    s_gen_end_us  = s_gen_next_us + (uint64_t)v[2] * 1000u;
+    s_gen_rate  = (uint32_t)v[1];
+    s_gen_total = (uint32_t)((uint64_t)v[1] * v[2] / 1000u);
+    if (s_gen_total == 0) s_gen_total = 1;
+    s_gen_start_us = time_us_64() + 2000;
+    s_gen_last_us  = s_gen_start_us;
     s_gen_on = true;
     Serial.print("GEN start op=0x"); Serial.print(s_gen_op, HEX);
     Serial.print(" duty="); Serial.print(s_gen_duty);

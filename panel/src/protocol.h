@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <unordered_map>
 
-// Dim-scan bench test build (dim_logic.h): two more display commands.
+// Dim-scan bench test build (dim_logic.h): four more display commands.
 #ifndef DIM_SCAN_TEST
 #define DIM_SCAN_TEST 0
 #endif
@@ -56,9 +56,9 @@ enum CommandId: uint8_t {
     CMD_ID_DISPLAY_GRAY_16_DIM_PERSIST  = 0x35, // Persistent, dim scan (duty byte = row density)
     // The controller writes its display mode into the low 2 bits of every
     // frame command, so a dim frame arrives as 0x36 / 0x37 in Triggered /
-    // Gated. There is no dim scan for those modes: accepted and shown dark.
-    CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED = 0x36, // dark
-    CMD_ID_DISPLAY_GRAY_16_DIM_GATED     = 0x37, // dark
+    // Gated.
+    CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED = 0x36, // Triggered, dim scan, unit = Triggered window / 15 (duty byte: 0 = dark, else no effect)
+    CMD_ID_DISPLAY_GRAY_16_DIM_GATED     = 0x37, // Gated, dim scan (duty byte = row density)
 #endif
 
     // V1 panel-error display: panel renders a predefined error-glyph pattern

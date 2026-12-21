@@ -190,19 +190,18 @@ void Message::to_pattern(Pattern &pat, bool &err) {
                 break;
 
             // A dim frame in Triggered or Gated (the controller sets the low
-            // 2 bits from its display mode): no dim scan for these modes, and
-            // the frame must not light on the normal scan. Duty 0 is
-            // strict-off in every normal scan, so the panel is dark.
+            // 2 bits from its display mode): the dim scan, one row per
+            // trigger edge / while the gate is HIGH (dim_logic.h).
             case CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED:
                 to_pattern_gray_16(pat);
                 pat.set_mode(DisplayMode::Triggered);
-                pat.set_duty_cycle(0);
+                pat.set_dim(true);
                 break;
 
             case CMD_ID_DISPLAY_GRAY_16_DIM_GATED:
                 to_pattern_gray_16(pat);
                 pat.set_mode(DisplayMode::Gated);
-                pat.set_duty_cycle(0);
+                pat.set_dim(true);
                 break;
 #endif
 
