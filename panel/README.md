@@ -95,7 +95,11 @@ level is made from the **number** of pulses, all of the same width
   not held to 5 %: on the v0.5 standard table the lit time past the dead time
   is 14 to 34 ns per pulse at range 5 and 8 to 14 ns at range 6 (one or two
   clock cycles), and with shorter windows (v0.4 violet, a Triggered table) a
-  type can stop getting shorter, so it is not a halving. Not measured. The
+  type can stop getting shorter, so it is not a halving. Measured on the
+  10-10 arena (2026-12-21, `bench/dim-scan-2026-12-20.md` 5v and 5y): with the
+  standard tables the summed light is within 6 % of the halving down to
+  range 5 and 6 to 11 % high at range 6; by LED type up to about 35 % off at
+  ranges 4 to 6 (v0.4 violet). For Triggered see "Limits of the ranges". The
   range changes the unit pulse width, never the counts:
   `on = dead + (window / 15 - dead) / 2^range`, to the nearest clock cycle,
   2 cycles (13 ns) at least. `dead` is the time an LED type loses at the start
@@ -144,12 +148,38 @@ level is made from the **number** of pulses, all of the same width
   whole clock cycles (6.67 ns). Where a unit pulse is already close to the
   dead time (short Triggered windows), the higher ranges are coarse or equal:
   the v0.4 table / 3 gives its violet the same pulse at ranges 3 to 6 and
-  its blue at ranges 4 to 6. In scan mode 0 the four pulses of a round follow each other 20 ns
+  its blue at ranges 4 to 6.
+  **Known limit, Triggered with the derived table (standard / 3), measured at
+  8 kHz on one v0.4 and one v0.5 panel, 2026-12-21.** The builds measured:
+  v0.4 standard table `3200, 4500, 10200, 29900` with `DEAD_NS=37,23,26,20`
+  (not the default table above), v0.5 `7700, 9900, 16100, 11300` with the
+  default dead times. Summed light is within 11 % of the halving at ranges
+  1 to 3 and within 15 % at range 4; at ranges 5 and 6 it is 1.7 and 2.7
+  times the halving on v0.4 and 1.2 and 1.8 times on v0.5. Range 6 is about
+  1/24 (v0.4) and 1/35 (v0.5) of range 0, not 1/64. By LED type it is
+  worse than the sum: within 17 % down to range 3, and at range 4 the v0.4
+  violet read 1.8 times and the v0.5 blue 1.35 times the halving, so the
+  color balance moves from range 4 on. The pulse counts of the gray levels
+  are exact in every range; level 1 against level 15 read 0.93 to 1.00 at
+  the three ranges checked (0, 4, 6). Use ranges 0 to 4 for Triggered frames
+  with the derived table when the summed brightness is what matters, and
+  ranges 0 to 3 when the color balance matters. The limit follows the
+  windows, not the word "derived": a table set with `0x07` that is as short
+  has it too, and another table or other dead times move it
+  (`bench/trig_floor_model.py` computes the pulses). A longer Triggered
+  table moves the limit to higher ranges (computed, not measured), but only
+  where the rig's light window allows the longer row (see Display modes),
+  and it is set with `0x07` under the rules in `bank_store_logic.h`: no
+  Triggered frame showing, every `0x07` sets the edge with the table, read
+  page 1 back before a Triggered display, and action 2 erases the stored
+  record and returns the falling edge. The owner decided on 2026-12-21 to
+  document this and not to change the scan: with a fixed number of pulses
+  per row, a dimmer Triggered frame would cost gray levels. In scan mode 0 the four pulses of a round follow each other 20 ns
   apart on the same LED, so they act as one longer pulse: gray levels and
   ranges are not measured there.
 - **Not built:** dead times stored per panel (they are a build constant, and
   not part of the configuration checksum); the row length in the read-back;
-  ranges below 1/64 (the pulses are at the LEDs' dead times: fewer pulses would be needed); per-row droop compensation.
+  ranges below 1/64, and Triggered frames with a short table below about 1/24 to 1/35 of range 0 (the pulses are at the LEDs' dead times: fewer pulses would be needed); per-row droop compensation.
 
 ## Bench testing
 

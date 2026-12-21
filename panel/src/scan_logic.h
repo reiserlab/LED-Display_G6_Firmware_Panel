@@ -36,10 +36,17 @@
 //     2026-12-20: "non-linear is OK"). On the v0.5 table the lit part of a
 //     pulse (pulse - dead time) is 14 to 34 ns at range 5 and 8 to 14 ns at
 //     range 6: one or two clock cycles, so the rounding alone puts a type up
-//     to 12 % (range 5) or 18 % (range 6) off. Neither is measured, and
-//     whether an LED emits in proportion at 8 ns past its dead time is not
-//     known. A range 7 is not offered: violet and blue would have a quarter
-//     of a cycle past their dead times.
+//     to 12 % (range 5) or 18 % (range 6) off. Measured on the 10-10 arena,
+//     2026-12-21 (bench report, 5v and 5y): with the standard tables the
+//     summed light is within 6 % of the halving at range 5 and 6 to 11 % high
+//     at range 6. KNOWN LIMIT (owner, 2026-12-21: documented, not fixed):
+//     with the derived Triggered table (standard / 3) the pulses of ranges 5
+//     and 6 are within three cycles of the dead times, the shortest within
+//     one, and the light is 1.2 to 2.7 times the halving; range 6 is about
+//     1/24 (v0.4 table 3200 4500 10200 29900) and 1/35 (v0.5) of range 0,
+//     not 1/64. Within a few ns of its dead time an LED emits more
+//     than this rule says. A range 7 is not offered: violet and blue would
+//     have a quarter of a cycle past their dead times.
 //     (Until 2026-12-21 the shortest pulse was 5 cycles, 33 ns. Ranges 0 to 5
 //     of the two standard tables have the same pulses as before; short
 //     Triggered tables get shorter pulses in their high ranges.)
