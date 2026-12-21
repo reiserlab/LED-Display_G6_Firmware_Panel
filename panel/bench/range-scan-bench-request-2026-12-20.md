@@ -40,15 +40,18 @@ message. The flashing fix of tg2 is kept (it is the only indicator path now).
 7. A table is refused only by the old limits (45 µs a window, 48 µs in all). The extra "counted row over
    48 µs is dark" rule is gone: the row slot is 50 µs and every accepted table fits.
 
-## Test: panel 8 (v0.5, the panel on tg2; sensor where it was for F5)
+## Test: panel 3 (v0.5, the panel under the sensor)
 
-Before the flash, on tg2, one reference each, same sensor position: `0x31` standard table level 15
-(BCM), and `0x35` with unit table 513 660 1073 753 at levels 15 and 1 (the counted scan at the pulse
-widths of range 0). Call them B15, C15, C1.
+Corrected after the 10-10 session's note that the sensor sits on panel 3 and sees panel 8 by cross-light
+only (3655 counts at level 15: range 4, level 1 would be about 15 counts). Panel 3 already has its
+references from `tg-priority_20261220_run1`: B15 = N = 0.925402 (`0x31`, BCM), C15 = 0.99170 N (`0x35`,
+table 7700 9900 16100 11300, the counted scan at the pulse widths of range 0). If the sensor has been
+touched since, read both again before the flash, plus `0x35` level 1 (C1). Panel 3 then has no BCM scan
+any more; panels 1, 2, 4 to 7, 9, 10 keep it.
 
 | Step | What | Expect |
 |---|---|---|
-| RG0 | Flash panel 8 to the v0.5 image from tg2, verify. Then 5 times from itself, 15 s apart. | MATCH each time, first attempt |
+| RG0 | Flash panel 3 to the v0.5 image. It runs tg (no flashing fix), so this flash can fail on a bar page: recover with one all-off and program again. Verify. Then 5 times from itself, 15 s apart. | MATCH; the 5 from the new image on the first attempt |
 | RG1 | `0x06` pages 0 to 2 | mode 1, table 7700 9900 16100 11300, flag bit 6 clear, Triggered table as before |
 | RG2 | Persistent `0x31`, level 15, range 0, 1, 2, 3, 4 | C15 x 1, 1/2, 1/4, 1/8, 1/16: within 5 % down to range 3, 10 % at range 4. Range 0 = C15 within 1 %, about 0.99 of B15. Please report the four LED channels as well as VIS: the ranges should keep the color. |
 | RG3 | Persistent `0x31`, ranges 0, 2, 4: levels 15, 8, 4, 2, 1 | level / 15 of that range's level 15, within 2 % (reading 1 to 2 % high towards level 1, as before) |
@@ -56,15 +59,15 @@ widths of range 0). Call them B15, C15, C1.
 | RG5 | One-shot `0x30`, the same frame re-sent at 200 and at 400 frames a second: ranges 0, 2, 4, levels 15 and 1 | the Persistent reading of that range and level x frames per second / 1000 |
 | RG6 | One-shot `0x30`, two patterns in turn (your left / right halves) at 200 and 400 a second, range 0 and range 4 | as the still frames (the frame change costs One-shot nothing) |
 | RG7 | Gray_2: `0x11` range 0 and range 3 | as `0x31` level 15 at that range |
-| RG8 | Triggered `0x32`, AD3 8 kHz, standard / 3 (no Triggered table): range 0 to 4 at level 15; range 0 and 4 at level 1. Ranges 0 to 2 should halve within 5 %; 3 and 4 are coarse (item 6): please report the LED channels. | range 0 = your TR1 `0x36` reading (0.1252 N on panel 3; on panel 8 take 0.400 x the Persistent reading of table 2567 3300 5367 3767, or simply check the ratios between ranges) |
+| RG8 | Triggered `0x32`, AD3 8 kHz, standard / 3 (no Triggered table): range 0 to 4 at level 15; range 0 and 4 at level 1. Ranges 0 to 2 should halve within 5 %; 3 and 4 are coarse (item 6): please report the LED channels. | range 0 = your TR1 `0x36` reading (0.1252 N) |
 | RG9 | Triggered `0x32`, range 0, level 15: trigger 8, 16, 32 kHz | the open point of TR4: now with the only scan. Light / trigger rate constant, or the same fall (1.5 % at 16 kHz, 5.5 % at 32 kHz) |
 | RG10 | Triggered with table TB (2000 2300 3500 2400), 8 kHz, range 0 and 2 | 0.400 x the Persistent reading of that table at that range |
 | RG11 | Gated `0x33`, gate HIGH: range 0 to 4; gate LOW; gate 500 Hz half HIGH at range 2 | as Persistent `0x31` of that range; dark; half |
 | RG12 | Persistent `0x31`, two patterns in turn at 200 and 400 a second, range 0 | 0.98 and 0.96 of the still mean (as the fast images, 5m) |
 | RG13 | Table at the old dark limit: Triggered table 12000 12000 12000 11800, `0x32` 8 kHz, level 15, range 0 | lit now (it was dark for `0x36` in TR10): 48.67 µs row |
-| RG14 | Scan mode 0 on panel 8, session only (`0x05` action 0, mode 0, table 7700 9900 16100 11300), a frame with every fourth LED lit or your half pattern, range 3 then range 4, levels 15 and 8. Then mode 1 again (action 0, mode 1, same table) and RG2 range 0 once more. | lit and even over all LED types; level 8 = 8/15; range 4 = about half of range 3; after the return, range 0 as in RG2. (Mode 0 lights every LED for all four windows: keep the pattern sparse and the range at 3 or 4; the arena runs from USB-C.) |
+| RG14 | Scan mode 0 on panel 3, session only (`0x05` action 0, mode 0, table 7700 9900 16100 11300), a frame with every fourth LED lit or your half pattern, range 3 then range 4, levels 15 and 8. Then mode 1 again (action 0, mode 1, same table) and RG2 range 0 once more. | lit and even over all LED types; level 8 = 8/15; range 4 = about half of range 3; after the return, range 0 as in RG2. (Mode 0 lights every LED for all four windows: keep the pattern sparse and the range at 3 or 4; the arena runs from USB-C.) |
 | RG15 | By eye: an error glyph (send one bad command), the flashing bar during RG0, level 1 at range 4 One-shot 200 a second in a dark room | glyph and bar visible at half brightness; the dimmest step visible or not, flicker or not |
-| RG16 | `0xD6` counters on all 20 panels at the end; panel 8 alone was changed | unchanged |
+| RG16 | `0xD6` counters on all 20 panels at the end; panel 3 alone was changed | unchanged |
 
 If time is short: RG0, RG2, RG3 (range 4 only), RG4, RG5, RG8, RG11 (gate HIGH and LOW).
 
