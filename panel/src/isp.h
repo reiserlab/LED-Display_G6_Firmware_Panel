@@ -4,7 +4,6 @@
 #include "isp_logic.h"
 #include "message.h"
 #include "pattern.h"
-#include "dim_logic.h"   // FRAME_FAST_PATH
 
 // ───────────────────────────────────────────────────────────────────────────
 // In-System Programming (ISP) receiver — reflash this panel's firmware over SPI
@@ -67,7 +66,6 @@ void boot_indicator_check();
 // call it only AFTER the current transaction's CIPO reply is armed.
 void notify_host_command();
 
-#if FRAME_FAST_PATH
 // The indicator frames are made on the scan core (isp_logic.h, "Indicator
 // hand-over"). These are for core 1 ONLY (Display::update()).
 // indicator_snapshot(): the request as posted now; take it BEFORE looking at
@@ -78,7 +76,6 @@ void notify_host_command();
 uint16_t indicator_snapshot();
 void indicator_withdraw(uint16_t snapshot);
 bool indicator_poll(Pattern &out);
-#endif
 
 // Mount the panel's LittleFS region for another module (bank_store.cpp). With
 // allow_format, an unformatted region is formatted first (hundreds of ms).

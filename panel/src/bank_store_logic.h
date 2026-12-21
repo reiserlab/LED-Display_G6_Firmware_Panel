@@ -26,9 +26,10 @@
 //                      1 = apply now and store
 //                      2 = erase the stored record and return to the build
 //                          default now (bytes 1..9 are ignored)
-//     [1]     mode     0 = legacy scan, 1 = bank windows
-//     [2..9]  window   4 x uint16 little-endian, ns at duty 255 and the
-//                      3.0 us base: bank 0 (violet), 1 (blue), 2 (green),
+//     [1]     mode     0 = one LED type on the whole panel, 1 = one LED
+//                      type per column (bank windows); scan_logic.h
+//     [2..9]  window   4 x uint16 little-endian, ns a bank is lit per
+//                      row at gray level 15 and range 0: bank 0 (violet), 1 (blue), 2 (green),
 //                      3 (yellow-orange). Limits: bank_logic.h (one window at
 //                      most 45000, the four together at most 48000).
 //     [10]    check    CRC-8/AUTOSAR over payload bytes 0..9. The message
@@ -68,7 +69,7 @@
 //                       bit 3 active configuration == build default
 //                       bit 4 the last store or erase failed; what the
 //                             flash holds is then not known for certain
-//       [2]      active mode (0 legacy, 1 bank windows)
+//       [2]      active mode (0 one type, 1 bank windows)
 //       [3..10]  active windows, 4 x uint16 little-endian, ns
 //       [11]     stored mode, kNoStoredMode (0xFF) if there is no record
 //       [12..19] stored windows, 0 if there is no record
@@ -96,7 +97,7 @@ constexpr uint8_t kFlagStoreFailed  = 1u << 4;
 
 // A scan configuration as it travels and as it is stored.
 struct Config {
-  uint8_t  mode = 0;                       // 0 legacy, 1 bank windows
+  uint8_t  mode = 0;                       // 0 one type, 1 bank windows
   uint16_t window_ns[Bank::kNumBanks] = {0, 0, 0, 0};
 };
 
@@ -110,8 +111,7 @@ inline bool same(const Config &a, const Config &b) {
 inline uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 inline void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 
-// Mode and window limits. A legacy-mode configuration still carries a table
-// (it is what bank windows would use), so the table is checked in both modes.
+// Mode and window limits. Both scan modes use the table.
 inline bool valid(const Config &c) {
   return c.mode <= 1 && Bank::check_windows(c.window_ns) == Bank::WindowCheck::Ok;
 }
@@ -219,11 +219,13 @@ inline void pack_reply(const State &s, uint8_t status, uint8_t *out) {
 //
 // TRIGGERED TABLE. In bank-window mode a Triggered pattern (one row per
 // trigger edge, the 2P line-sync mode) lights each bank for the Triggered
-// table's time, in ns at duty 255, with no further scaling. The sum of the
-// four is the longest a row can be lit after one trigger. A bank with time 0
-// stays dark. A panel with no Triggered table set uses the standard table
-// divided by 3 (the 1.0 us Triggered base against the 3.0 us standard base),
-// as before this table existed. The legacy scan does not use either table.
+// table's time (ns per row at level 15 and range 0; the range byte scales it
+// as it does the standard table). A bank with time 0 stays dark. The ROW a
+// trigger starts is longer than the sum of the four: Scan::row_cycles()
+// (scan_logic.h), at range 0 the sum + 0.2 us per lit bank + 0.7 us per dark
+// bank + 0.07 us. Example: 0 0 0 16000 makes an 18.37 us row. A panel with no Triggered table set uses the standard table
+// divided by 3 (kTrigDerivedScale), as before this table existed. Scan mode
+// 0 uses the tables the same way, with all columns lit in every window.
 //
 //   SET_TRIG_WINDOWS  0x07, v3 header, 11-byte payload (13 bytes in all):
 //     [0]     action   0 = apply now, do not store
@@ -231,12 +233,14 @@ inline void pack_reply(const State &s, uint8_t status, uint8_t *out) {
 //                      2 = erase the stored table and return to the derived
 //                          table (standard / 3) now (bytes 1..9 are ignored)
 //     [1]     reserved, 0
-//     [2..9]  window   4 x uint16 little-endian, ns at duty 255. Limits as
+//     [2..9]  window   4 x uint16 little-endian, ns per row at level 15,
+//                      range 0. Limits as
 //                      for the standard table (one at most 45000, the four
 //                      together at most 48000). These are the scan's limits,
-//                      not a rig's: the HOST must check the sum, plus about
-//                      1 us trigger latency, against the scanner's gap and
-//                      line period before it sets a table.
+//                      not a rig's: the HOST must check the row length
+//                      (above; not the bare sum), plus about 1 us trigger
+//                      latency, against the scanner's gap and line period
+//                      before it sets a table.
 //     [10]    check    CRC-8/AUTOSAR over the command id (0x07) followed by
 //                      payload bytes 0..9. The command id is covered so that
 //                      bit errors cannot turn this command into 0x05 or 0x08,
@@ -316,6 +320,7 @@ inline bool same_windows(const uint16_t a[Bank::kNumBanks], const uint16_t b[Ban
 // standard table times `scale` (Triggered base / standard base, 1/3 in every
 // build so far), rounded to the nearest ns. A bank that is on never reports 0
 // (0 means "dark").
+constexpr float kTrigDerivedScale = 1.0f / 3.0f;
 inline void derive_trig(const uint16_t std_ns[Bank::kNumBanks], float scale,
                         uint16_t out[Bank::kNumBanks]) {
   for (int k = 0; k < Bank::kNumBanks; k++) {

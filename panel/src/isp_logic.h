@@ -40,7 +40,7 @@ inline bool write_page_in_bounds(uint32_t idx) { return idx < kMaxPages; }
 constexpr uint32_t kNominalPages   = 576;  // ~144 KiB nominal image
 constexpr int      kBarRowFirst    = 5;
 constexpr int      kBarRowLast     = 14;
-constexpr uint8_t  kIndicatorDuty  = 128;
+constexpr uint8_t  kIndicatorRange = 1;      // half of full (scan_logic.h)
 constexpr uint8_t  kUploadCols     = 16;   // upload segment fills 0..16
 constexpr uint8_t  kVerifyEntryCols = 17;  // lit columns at VERIFY_STAGED entry
 
@@ -79,7 +79,7 @@ inline bool retires_boot_indicator(uint8_t cmd_id) {
          !(cmd_id >= CMD_ID_ISP_ENTER && cmd_id <= CMD_ID_ISP_EXIT_REBOOT);
 }
 
-// --- Indicator hand-over to the scan core (FRAME_FAST_PATH builds) ----------
+// --- Indicator hand-over to the scan core ----------------------------------
 // Bench, 2026-12-20: 6 of 11 program attempts on panels running a fast-path
 // image failed, every one on a page whose handler pushes a bar frame. The
 // controller reads a page receipt once, 500 us after the page, and the push

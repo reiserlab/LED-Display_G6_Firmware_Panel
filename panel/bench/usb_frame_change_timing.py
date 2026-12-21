@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Frame-change timing on a LONE PANEL ON USB (dim-scan test build, console env).
+"""Frame-change timing on a LONE PANEL ON USB (console build, range byte).
 
-Needs the pico_v031_dimcon image on the panel (console commands X, G, S; see
-panel/src/scan_console.h). Sends the console's frame source through a fixed
+Needs a PANEL_CONSOLE image with the range byte on the panel (pico_v031_bankwin
+of the counted-scan firmware; console commands X, G, S; see
+panel/src/scan_console.h). It refuses the older dim-scan test images, whose G
+command took a duty (their logs in dim-scan-data/usb-timing_* were made with
+the version of this script in commit 4460c53). Sends the console's frame source through a fixed
 list of runs and logs every line the panel prints.
 
     python3 usb_frame_change_timing.py /dev/cu.usbmodemXXXX <label>
@@ -18,33 +21,6 @@ import sys
 import time
 
 import serial  # pyserial
-
-
-def crc8_autosar(data):
-    c = 0xFF
-    for d in data:
-        c ^= d
-        for _ in range(8):
-            c = ((c << 1) ^ 0x2F) & 0xFF if c & 0x80 else (c << 1) & 0xFF
-    return c ^ 0xFF
-
-
-def with_parity(msg):
-    """Set the parity bit (bit 7 of byte 0) as Message::calculate_parity_bit()."""
-    b = bytearray(msg)
-    b[0] &= 0x7F
-    ones = sum(bin(x).count("1") for x in b)
-    b[0] |= (ones & 1) << 7
-    return bytes(b)
-
-
-def dim_table_message(table):
-    """v3 0x05, action 0 (apply, do not store), scan mode 0 = dim unit table."""
-    payload = bytearray([0, 0])
-    for ns in table:
-        payload += bytes([ns & 0xFF, ns >> 8])
-    payload.append(crc8_autosar(payload))
-    return with_parity(bytes([0x03, 0x05]) + bytes(payload))
 
 
 class Panel:
@@ -90,17 +66,17 @@ class Panel:
         self.send(line)
         return self.read_for(wait)
 
-    def static(self, op, duty, settle=1.0, measure=3.0):
+    def static(self, op, rng, settle=1.0, measure=3.0):
         """One frame, then the scan stats of `measure` seconds of it."""
-        self.cmd(f"G{op:02X},{duty},0,0")
+        self.cmd(f"G{op:02X},{rng},0,0")
         time.sleep(settle)
         self.cmd("S")                          # discard: resets the stats
         time.sleep(measure)
-        self.note(f"static op=0x{op:02X} duty={duty}: stats of {measure} s")
+        self.note(f"static op=0x{op:02X} range={rng}: stats of {measure} s")
         return self.cmd("S")
 
-    def stream(self, op, duty, rate, ms=3000):
-        self.send(f"G{op:02X},{duty},{rate},{ms}")
+    def stream(self, op, rng, rate, ms=3000):
+        self.send(f"G{op:02X},{rng},{rate},{ms}")
         return self.read_for(ms / 1000.0 + 3.0, until="GEN done")
 
 
@@ -116,42 +92,31 @@ def main():
         p.note(f"usb_frame_change_timing.py label={label} port={port} {stamp}")
         p.read_for(0.5)
         help_lines = p.cmd("?", 1.0)
-        if not any("LONE PANEL" in ln for ln in help_lines):
-            p.note("ERROR: no dim-scan console on this port (need pico_v031_dimcon)")
+        if not any("LONE PANEL" in ln for ln in help_lines) or not any("<range>" in ln for ln in help_lines):
+            p.note("ERROR: no range-byte console on this port (need a PANEL_CONSOLE build of the counted scan)")
             sys.exit(1)
         p.cmd("B")
 
-        # 1. Normal scan, full window table (the scan fills the 1 ms period).
-        p.note("=== 1. normal scan 0x31, duty 255 ===")
-        p.static(0x31, 255)
-        p.stream(0x31, 255, 200)
-        p.stream(0x31, 255, 400)
+        # 1. Range 0: the scan fills most of the 1 ms period.
+        p.note("=== 1. Persistent 0x31, range 0 ===")
+        p.static(0x31, 0)
+        p.stream(0x31, 0, 200)
+        p.stream(0x31, 0, 400)
 
-        # 2. Counted scan at full brightness (table 513 660 1073 753).
-        p.note("=== 2. counted scan 0x35, table 513 660 1073 753 ===")
-        p.cmd("X" + dim_table_message([513, 660, 1073, 753]).hex(), 0.6)
-        p.static(0x35, 255)
-        p.stream(0x35, 255, 200)
-        p.stream(0x35, 255, 400)
+        # 2. Range 4: the scan leaves most of the period free.
+        p.note("=== 2. Persistent 0x31, range 4 ===")
+        p.static(0x31, 4)
+        p.stream(0x31, 4, 200)
+        p.stream(0x31, 4, 400)
 
-        # 3. Counted scan, short table (the scan leaves most of the period free).
-        p.note("=== 3. counted scan 0x35, table 73 67 93 60 ===")
-        p.cmd("X" + dim_table_message([73, 67, 93, 60]).hex(), 0.6)
-        p.static(0x35, 255)
-        p.stream(0x35, 255, 200)
-        p.stream(0x35, 255, 400)
-        p.note("--- row density: duty 53 ---")
-        p.static(0x35, 53)
-        p.stream(0x35, 53, 400)
+        # 3. One-shot frames (no period to keep): build time only.
+        p.note("=== 3. One-shot 0x30 at 400 /s, range 0 and 4 ===")
+        p.stream(0x30, 0, 400)
+        p.stream(0x30, 4, 400)
 
-        # 4. One-shot frames (no period to keep): build time only.
-        p.note("=== 4. One-shot 0x34 and 0x30 at 400 /s ===")
-        p.stream(0x34, 255, 400)
-        p.stream(0x30, 255, 400)
-
-        # 5. Leave the panel dark.
-        p.note("=== 5. dark ===")
-        p.cmd("G31,0,0,0")
+        # 4. Leave the panel dark: one frame at gray level 0.
+        p.note("=== 4. dark ===")
+        p.cmd("G31,0,0,0,0")
         p.note(f"log: {path}")
 
 

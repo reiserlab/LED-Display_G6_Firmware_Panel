@@ -1,50 +1,58 @@
 #ifndef SCAN_CONFIG_H
 #define SCAN_CONFIG_H
-// LAB-286 — runtime scan configuration: legacy scan vs bank windows, plus the
-// 4-entry bank-window table (bank_logic.h).
+// LAB-286 — runtime scan configuration: the scan mode (one LED type on the
+// whole panel, or one LED type per column: bank windows), the 4-entry window
+// table (bank_logic.h) and the Triggered table.
 //
-// Core 0 (the USB bench console, or the v3 0x05 command and the record it can
-// store: bank_store.h) requests a config; core 1 picks it up in
-// Display::update() and rebuilds the scan data before its next frame, so a
-// frame never mixes two configs. A boot starts from the build default (legacy
-// scan; the bank-on trial build, SCAN_BANK_WINDOWS_DEFAULT=1, starts in bank
+// Core 0 (the USB bench console, or the v3 0x05 / 0x07 commands and the
+// records they can store: bank_store.h) requests a config; core 1 picks it up
+// in Display::update() and rebuilds the scan data before its next frame, so a
+// frame never mixes two configs. A boot starts from the build default (one
+// LED type; the four-color builds, SCAN_BANK_WINDOWS_DEFAULT=1, start in bank
 // windows) and then takes the panel's stored record, if it has one. The
-// firmware cannot tell a four-color panel from a green-only one (same board,
-// same pins), so only an explicit build flag or stored record turns bank
-// windows on.
+// firmware cannot tell a four-color panel from a single-color one (same
+// board, same pins), so only an explicit build flag or stored record turns
+// bank windows on.
+//
+// Both modes run the counted scan (scan_logic.h) with the same window table:
+// mode 1 lights each bank's columns in that bank's window; mode 0 lights all
+// 20 columns in every window, so an LED is lit for the sum of the four.
 
 #include <stdint.h>
 #include "bank_logic.h"
-#include "dim_logic.h"
+#include "bank_store_logic.h"
+#include "scan_logic.h"
 
-enum class ScanMode : uint8_t { Legacy = 0, BankWindows = 1 };
+enum class ScanMode : uint8_t { OneType = 0, BankWindows = 1 };
 
-// Boot scan mode. 0 (production, pico_v031_bankwin): legacy scan.
-// 1 (pico_v031_bankon, four-color trial build): bank windows with the Option B
+// Boot scan mode. 0 (pico_v031, pico_v031_bankwin): one LED type.
+// 1 (pico_v031_bankon, four-color panels): bank windows with the build's
 // table from the first frame, no console needed.
 #ifndef SCAN_BANK_WINDOWS_DEFAULT
 #define SCAN_BANK_WINDOWS_DEFAULT 0
 #endif
 
 struct ScanConfig {
-    ScanMode mode = SCAN_BANK_WINDOWS_DEFAULT ? ScanMode::BankWindows : ScanMode::Legacy;
+    ScanMode mode = SCAN_BANK_WINDOWS_DEFAULT ? ScanMode::BankWindows : ScanMode::OneType;
+    // Standard table: ns a bank is lit per row at level 15 and range 0, in
+    // One-shot, Persistent and Gated frames.
     uint16_t window_ns[Bank::kNumBanks] = {
         Bank::kDefaultWindowNs[0], Bank::kDefaultWindowNs[1],
         Bank::kDefaultWindowNs[2], Bank::kDefaultWindowNs[3]};
-    // Triggered table (bank_store_logic.h): ns at duty 255, used as is for
-    // Triggered patterns in bank-window mode. Not set: the standard table
-    // scaled by the Triggered base, as before.
+    // Triggered table (bank_store_logic.h): the same for Triggered frames.
+    // Not set: the standard table / 3 (scan_trig_windows()).
     bool     trig_set = false;
     uint16_t trig_ns[Bank::kNumBanks] = {0, 0, 0, 0};
-#if DIM_SCAN_TEST
-    // Test build: the unit table of the dim scan (dim_logic.h), used for
-    // frames sent with a dim display command. Build default, or the table of
-    // a session-only request for scan mode 0; never from a stored record.
-    uint16_t dim_ns[Bank::kNumBanks] = {
-        Dim::kDefaultUnitNs[0], Dim::kDefaultUnitNs[1],
-        Dim::kDefaultUnitNs[2], Dim::kDefaultUnitNs[3]};
-#endif
 };
+
+// The Triggered windows the scan uses for `s`: its table, or the derived one.
+inline void scan_trig_windows(const ScanConfig &s, uint16_t out[Bank::kNumBanks]) {
+    if (s.trig_set) {
+        for (int k = 0; k < Bank::kNumBanks; k++) out[k] = s.trig_ns[k];
+    } else {
+        BankStore::derive_trig(s.window_ns, BankStore::kTrigDerivedScale, out);
+    }
+}
 
 enum class ScanConfigResult : uint8_t { Ok, WindowTooLong, TotalTooLong, QueueFull };
 

@@ -120,12 +120,6 @@ void Message::to_pattern(Pattern &pat, bool &err) {
 
     uint8_t cmd = command_byte();
 
-#if DIM_SCAN_TEST
-    // The Pattern is reused from message to message: only a dim command
-    // below makes a dim frame.
-    pat.set_dim(false);
-#endif
-
     // Check if message is something we can create a display pattern
     // from.  If not exit with error.
     if (DISPLAY_COMMANDS_UMAP.find(cmd) == DISPLAY_COMMANDS_UMAP.end()) {
@@ -175,35 +169,6 @@ void Message::to_pattern(Pattern &pat, bool &err) {
                 to_pattern_gray_16(pat);  // same payload shape as 0x30
                 pat.set_mode(DisplayMode::Gated);
                 break;
-
-#if DIM_SCAN_TEST
-            case CMD_ID_DISPLAY_GRAY_16_DIM:
-                to_pattern_gray_16(pat);  // same payload shape as 0x30
-                pat.set_mode(DisplayMode::Oneshot);
-                pat.set_dim(true);
-                break;
-
-            case CMD_ID_DISPLAY_GRAY_16_DIM_PERSIST:
-                to_pattern_gray_16(pat);  // same payload shape as 0x30
-                pat.set_mode(DisplayMode::Persistent);
-                pat.set_dim(true);
-                break;
-
-            // A dim frame in Triggered or Gated (the controller sets the low
-            // 2 bits from its display mode): the dim scan, one row per
-            // trigger edge / while the gate is HIGH (dim_logic.h).
-            case CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED:
-                to_pattern_gray_16(pat);
-                pat.set_mode(DisplayMode::Triggered);
-                pat.set_dim(true);
-                break;
-
-            case CMD_ID_DISPLAY_GRAY_16_DIM_GATED:
-                to_pattern_gray_16(pat);
-                pat.set_mode(DisplayMode::Gated);
-                pat.set_dim(true);
-                break;
-#endif
 
             default:
                 // We shouldn't be here
@@ -348,8 +313,8 @@ void Message::from_pattern_gray_2(Pattern &pat, uint8_t protocol) {
         }
     }
 
-    // Add duty_cycle value (last item)
-    data_.at(total_size-1) = pat.duty_cycle();
+    // Add the range byte (last item)
+    data_.at(total_size-1) = pat.range();
     set_parity_bit();
 }
 
@@ -388,15 +353,15 @@ void Message::from_pattern_gray_16(Pattern &pat, uint8_t protocol) {
         }
     }
 
-    // Add duty_cycle value (last item)
-    data_.at(total_size-1) = pat.duty_cycle();
+    // Add the range byte (last item)
+    data_.at(total_size-1) = pat.range();
     set_parity_bit();
 }
 
 
 void Message::to_pattern_gray_2(Pattern &pat) {
     // Accept all four V1 Gray_2 cmds (0x10/0x11/0x12/0x13) — same 50 B +
-    // duty_cycle payload shape; mode is set by the caller (to_pattern()).
+    // range payload shape; mode is set by the caller (to_pattern()).
     uint8_t cmd = command_byte();
     if (cmd != CMD_ID_DISPLAY_GRAY_2 &&
         cmd != CMD_ID_DISPLAY_GRAY_2_PERSIST &&
@@ -415,24 +380,18 @@ void Message::to_pattern_gray_2(Pattern &pat) {
             pixel_num++;
         }
     }
-    // Set duty_cycle to last payload value
-    pat.set_duty_cycle(data_.at(num_bytes_-1));
+    // The range is the last payload byte
+    pat.set_range(data_.at(num_bytes_-1));
 }
 
 
 void Message::to_pattern_gray_16(Pattern &pat) {
     // Accept all four V1 Gray_16 cmds (0x30/0x31/0x32/0x33) — same 200 B +
-    // duty_cycle payload shape; mode is set by to_pattern().
+    // range payload shape; mode is set by to_pattern().
     uint8_t cmd = command_byte();
     if (cmd != CMD_ID_DISPLAY_GRAY_16 &&
         cmd != CMD_ID_DISPLAY_GRAY_16_PERSIST &&
         cmd != CMD_ID_DISPLAY_GRAY_16_TRIGGERED &&
-#if DIM_SCAN_TEST
-        cmd != CMD_ID_DISPLAY_GRAY_16_DIM &&
-        cmd != CMD_ID_DISPLAY_GRAY_16_DIM_PERSIST &&
-        cmd != CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED &&
-        cmd != CMD_ID_DISPLAY_GRAY_16_DIM_GATED &&
-#endif
         cmd != CMD_ID_DISPLAY_GRAY_16_GATED) {
         return;
     }
@@ -453,6 +412,6 @@ void Message::to_pattern_gray_16(Pattern &pat) {
             pixel_num++;
         }
     }
-    // Set duty_cycle to last payload value
-    pat.set_duty_cycle(data_.at(num_bytes_-1));
+    // The range is the last payload byte
+    pat.set_range(data_.at(num_bytes_-1));
 }

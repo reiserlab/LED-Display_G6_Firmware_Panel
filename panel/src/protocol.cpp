@@ -13,11 +13,11 @@ const uint8_t CMD_PROTOCOL = CMD_PROTOCOL_V1;  // default outgoing version
 const size_t HEADER_SIZE = 2;
 const size_t PAYLOAD_MINIMUM_SIZE = 1;
 const size_t PAYLOAD_COMMS_CHECK = 200;
-const size_t PAYLOAD_DISPLAY_GRAY_2 = 51;    // 50 pattern + 1 duty_cycle
-const size_t PAYLOAD_DISPLAY_GRAY_16 = 201;  // 200 pattern + 1 duty_cycle
+const size_t PAYLOAD_DISPLAY_GRAY_2 = 51;    // 50 pattern + 1 range
+const size_t PAYLOAD_DISPLAY_GRAY_16 = 201;  // 200 pattern + 1 range
 const size_t PAYLOAD_ERROR_DISPLAY = 3;      // 24-bit LE slot index (V3 0x70-compatible)
 const size_t PAYLOAD_DISPLAY_PSRAM = 2;      // 16-bit LE PSRAM frame index
-const size_t PAYLOAD_DISPLAY_PSRAM_DUTY = 3; // 16-bit LE index + 1 B duty_cycle
+const size_t PAYLOAD_DISPLAY_PSRAM_RANGE = 3; // 16-bit LE index + 1 B range
 const size_t PAYLOAD_QUERY_DIAGNOSTIC = 3;   // reserved; pads the message to 5 bytes
 const size_t PAYLOAD_HOLD_SINGLE_LED = 3;    // row, col, hold (10 ms units)
 const size_t PAYLOAD_SET_BANK_WINDOWS = 11;  // action, mode, 4 x uint16 LE ns, crc8
@@ -38,23 +38,17 @@ const PayloadSizeUMap PAYLOAD_SIZE_UMAP {
     {CMD_ID_DISPLAY_GRAY_16_PERSIST,     PAYLOAD_DISPLAY_GRAY_16},
     {CMD_ID_DISPLAY_GRAY_16_TRIGGERED,   PAYLOAD_DISPLAY_GRAY_16},
     {CMD_ID_DISPLAY_GRAY_16_GATED,       PAYLOAD_DISPLAY_GRAY_16},
-#if DIM_SCAN_TEST
-    {CMD_ID_DISPLAY_GRAY_16_DIM,         PAYLOAD_DISPLAY_GRAY_16},
-    {CMD_ID_DISPLAY_GRAY_16_DIM_PERSIST, PAYLOAD_DISPLAY_GRAY_16},
-    {CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED, PAYLOAD_DISPLAY_GRAY_16},
-    {CMD_ID_DISPLAY_GRAY_16_DIM_GATED,   PAYLOAD_DISPLAY_GRAY_16},
-#endif
     {CMD_ID_ERROR_DISPLAY,               PAYLOAD_ERROR_DISPLAY},
-    // V2 PSRAM display commands. 0x5x: 2 B LE index (duty implicit). 0x6x: 2 B
-    // LE index + 1 B explicit duty_cycle. All four modes share a payload shape.
+    // V2 PSRAM display commands. 0x5x: 2 B LE index (range stored with the frame). 0x6x: 2 B
+    // LE index + 1 B range. All four modes share a payload shape.
     {CMD_ID_DISPLAY_PSRAM,               PAYLOAD_DISPLAY_PSRAM},
     {CMD_ID_DISPLAY_PSRAM_PERSIST,       PAYLOAD_DISPLAY_PSRAM},
     {CMD_ID_DISPLAY_PSRAM_TRIGGERED,     PAYLOAD_DISPLAY_PSRAM},
     {CMD_ID_DISPLAY_PSRAM_GATED,         PAYLOAD_DISPLAY_PSRAM},
-    {CMD_ID_DISPLAY_PSRAM_DUTY,           PAYLOAD_DISPLAY_PSRAM_DUTY},
-    {CMD_ID_DISPLAY_PSRAM_DUTY_PERSIST,   PAYLOAD_DISPLAY_PSRAM_DUTY},
-    {CMD_ID_DISPLAY_PSRAM_DUTY_TRIGGERED, PAYLOAD_DISPLAY_PSRAM_DUTY},
-    {CMD_ID_DISPLAY_PSRAM_DUTY_GATED,     PAYLOAD_DISPLAY_PSRAM_DUTY},
+    {CMD_ID_DISPLAY_PSRAM_RANGE,           PAYLOAD_DISPLAY_PSRAM_RANGE},
+    {CMD_ID_DISPLAY_PSRAM_RANGE_PERSIST,   PAYLOAD_DISPLAY_PSRAM_RANGE},
+    {CMD_ID_DISPLAY_PSRAM_RANGE_TRIGGERED, PAYLOAD_DISPLAY_PSRAM_RANGE},
+    {CMD_ID_DISPLAY_PSRAM_RANGE_GATED,     PAYLOAD_DISPLAY_PSRAM_RANGE},
     // V3 diagnostics query: 3 reserved bytes (5-byte message; see diag_logic.h).
     {CMD_ID_QUERY_DIAGNOSTIC,            PAYLOAD_QUERY_DIAGNOSTIC},
     // V3 debug single-LED hold and scan-configuration set / get.
@@ -82,10 +76,10 @@ uint8_t command_protocol_version(uint8_t cmd) {
         case CMD_ID_DISPLAY_PSRAM_PERSIST:
         case CMD_ID_DISPLAY_PSRAM_TRIGGERED:
         case CMD_ID_DISPLAY_PSRAM_GATED:
-        case CMD_ID_DISPLAY_PSRAM_DUTY:
-        case CMD_ID_DISPLAY_PSRAM_DUTY_PERSIST:
-        case CMD_ID_DISPLAY_PSRAM_DUTY_TRIGGERED:
-        case CMD_ID_DISPLAY_PSRAM_DUTY_GATED:
+        case CMD_ID_DISPLAY_PSRAM_RANGE:
+        case CMD_ID_DISPLAY_PSRAM_RANGE_PERSIST:
+        case CMD_ID_DISPLAY_PSRAM_RANGE_TRIGGERED:
+        case CMD_ID_DISPLAY_PSRAM_RANGE_GATED:
             return CMD_PROTOCOL_V2;
         case CMD_ID_QUERY_DIAGNOSTIC:
         case CMD_ID_RESET_DIAGNOSTICS:
@@ -109,12 +103,6 @@ const DisplayCommandsUMap DISPLAY_COMMANDS_UMAP {
     {CMD_ID_DISPLAY_GRAY_16_PERSIST,     0},
     {CMD_ID_DISPLAY_GRAY_16_TRIGGERED,   0},
     {CMD_ID_DISPLAY_GRAY_16_GATED,       0},
-#if DIM_SCAN_TEST
-    {CMD_ID_DISPLAY_GRAY_16_DIM,         0},
-    {CMD_ID_DISPLAY_GRAY_16_DIM_PERSIST, 0},
-    {CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED, 0},
-    {CMD_ID_DISPLAY_GRAY_16_DIM_GATED,   0},
-#endif
 };
 const GrayLevelUMap GRAY_LEVEL_UMAP  {
     {GrayLevel::Gray_2,   2},

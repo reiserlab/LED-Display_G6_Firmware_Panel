@@ -9,9 +9,6 @@
 #include "isp.h"
 #include "panel_spi_custom.h"
 #include "scan_config.h"
-#if DIM_SCAN_TEST
-#include "bcm.h"   // cycles_per_us
-#endif
 
 namespace {
 
@@ -109,14 +106,8 @@ void service(Slot &s) {
   }
 }
 
-#if DIM_SCAN_TEST
-// Test build: the last accepted 0x05 request was a dim unit table, so page 0
-// of 0x06 reads that table back (handle_set, arm_reply). Core 0 only.
-bool page0_dim_ = false;
-#endif
-
 void set_std(ScanConfig &s, const BankStore::Config &c) {
-  s.mode = c.mode ? ScanMode::BankWindows : ScanMode::Legacy;
+  s.mode = c.mode ? ScanMode::BankWindows : ScanMode::OneType;
   for (int k = 0; k < Bank::kNumBanks; k++) s.window_ns[k] = c.window_ns[k];
 }
 
@@ -128,13 +119,7 @@ BankStore::Config std_of(const ScanConfig &s) {
 }
 
 // The Triggered windows the scan uses for `s`: its table, or the derived one.
-void trig_of(const ScanConfig &s, uint16_t out[Bank::kNumBanks]) {
-  if (s.trig_set) {
-    for (int k = 0; k < Bank::kNumBanks; k++) out[k] = s.trig_ns[k];
-  } else {
-    BankStore::derive_trig(s.window_ns, BCM_TRIGGERED_BASE_ON_US / BCM_BASE_ON_US, out);
-  }
-}
+void trig_of(const ScanConfig &s, uint16_t out[Bank::kNumBanks]) { scan_trig_windows(s, out); }
 
 bool apply(const ScanConfig &s) { return scan_config_request(s) == ScanConfigResult::Ok; }
 
@@ -158,35 +143,10 @@ bool handle_set(const uint8_t *payload) {
   uint8_t action;
   Config c;
   if (!parse_set(payload, action, c)) return false;
-#if DIM_SCAN_TEST
-  // Test build (dim_logic.h): a session-only request for scan mode 0 carries
-  // the dim unit table. It changes nothing else: normal frames keep the scan
-  // mode and window table they had. Refused: a table over the row budget or
-  // with a reserved bit set, and a store of mode 0 (a dim table must never
-  // replace a panel's stored record).
-  if (action == kActionStore && c.mode == 0) return false;
-  if (action == kActionApply && c.mode == 0) {
-    if (!Dim::table_valid(c.window_ns, cycles_per_us)) return false;
-    ScanConfig dim_cfg = scan_config_requested();
-    for (int k = 0; k < Bank::kNumBanks; k++) dim_cfg.dim_ns[k] = c.window_ns[k];
-    if (!apply(dim_cfg)) return false;      // scan request queue full
-    page0_dim_ = true;                      // page 0 reads back this table
-    return true;
-  }
-#endif
   ScanConfig cfg = scan_config_requested();   // keeps the Triggered table
   if (action == kActionErase) c = std_of(ScanConfig{});   // build default
   set_std(cfg, c);
-#if DIM_SCAN_TEST
-  // An erase also puts the dim unit table back to the build default.
-  if (action == kActionErase) {
-    for (int k = 0; k < Bank::kNumBanks; k++) cfg.dim_ns[k] = Dim::kDefaultUnitNs[k];
-  }
-#endif
   if (!apply(cfg)) return false;            // scan request queue full
-#if DIM_SCAN_TEST
-  page0_dim_ = false;                       // page 0 reads back the normal scan again
-#endif
   if (action != kActionApply) {
     uint8_t rec[kRecordLen];
     pack_record(c, rec);
@@ -239,25 +199,7 @@ bool arm_reply(uint8_t page) {
     s.stored_valid  = std_slot_.valid && unpack_record(std_slot_.rec, kRecordLen, s.stored);
     s.build_default = std_of(ScanConfig{});
     s.store_failed  = std_slot_.failed;
-#if DIM_SCAN_TEST
-    // After a dim-table request, page 0 reads back that table as "mode 0",
-    // so the controller's set-and-check passes unchanged, with flag bit 6
-    // set: mode 0 alone reads the same as the legacy scan, also on firmware
-    // without the dim scan. The "matches stored / default" flags are about
-    // the normal scan and are cleared.
-    if (page0_dim_) {
-      s.active.mode = 0;
-      for (int k = 0; k < Bank::kNumBanks; k++) s.active.window_ns[k] = cfg.dim_ns[k];
-    }
-#endif
     pack_reply(s, 0, resp_buf_);
-#if DIM_SCAN_TEST
-    if (page0_dim_) {
-      resp_buf_[2] = (uint8_t)((resp_buf_[2] & ~(kFlagMatchStored | kFlagMatchDefault))
-                               | Dim::kReplyFlagDim);   // flags = payload[1]
-      resp_buf_[kReplyLen - 1] = crc8(resp_buf_, kReplyLen - 1);
-    }
-#endif
   } else if (page == kPageTrig) {
     TrigState s;
     s.set          = cfg.trig_set;

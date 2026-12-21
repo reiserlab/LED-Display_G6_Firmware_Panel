@@ -9,7 +9,9 @@ frames over SPI (MODE3), and the panel renders them on its 20×20 LED matrix.
 - **Core 0** ingests SPI: a DMA-paced RX captures each frame, then the
   `Messenger` validity gate checks parity / length / protocol / opcode and
   either dispatches the frame or raises a `PEnn` error glyph.
-- **Core 1** drives the display: binary-code-modulation (BCM) grayscale via PIO.
+- **Core 1** drives the display: a counted-pulse scan via PIO. A gray level is
+  the number of equal pulses an LED gets per row; the last byte of every display
+  command is a brightness range (see [`panel/README.md`](panel/README.md#scan-and-brightness)).
 
 Wire-protocol reference: `docs/development/g6_01-panel-protocol.md` in the
 [Modular-LED-Display](https://github.com/reiserlab) repo.
@@ -48,14 +50,14 @@ Since panel-fw v1.3.0 there is one production build. The behavior that was the
   arrives. A re-streamed frame keeps the row position; an identical re-stream
   costs nothing, but a changed frame is rebuilt between rows (~100–150 µs,
   so 1–2 line edges at 15.8 kHz draw no row). After an error glyph, a
-  Triggered panel stays dark until the next command. Triggered rows use a
-  **1 µs** BCM base: a duty-255 Gray_16 row is ~15 µs, so it fits the ~18 µs
-  gap. Brightness at equal duty is ⅓ of the other modes; the rig tests
-  recommend duty ≤ 191.
+  Triggered panel stays dark until the next command. Triggered rows use
+  the **Triggered window table** (`0x07`; the standard table / 3 when none
+  is set): with the default table a range-0 row is about 16 µs, so it fits the
+  ~18 µs gap. The host checks the row against the rig's gap and line period.
 - **Gated** (mode 3) is unchanged: lit while EINT is HIGH. A pull-down keeps
   an unconnected EINT dark in both modes.
-- **Persistent, Oneshot and error glyphs** don't read EINT and keep the 3 µs
-  base, so they are unchanged from v1.2.0.
+- **Persistent, Oneshot and error glyphs** don't read EINT and use the
+  standard window table.
 - The controller's STOP / ALL_OFF sends an all-dark Persistent frame, which
   leaves Triggered mode and blanks the panel.
 
@@ -84,11 +86,11 @@ pixi run platformio run -d panel -e pico_v031      # build v0.3.1
 
 | Env | Build flags | Purpose |
 |---|---|---|
-| `pico_v031` | `PANEL_REV` | Production firmware. Triggered free-runs one row per EINT falling edge on a 1 µs BCM base, sized for 2P line sync (see [EINT modes](#eint-trigger-modes)). |
+| `pico_v031` | `PANEL_REV` | Production firmware. Boots in scan mode 0 (one LED type on the whole panel). Triggered free-runs one row per EINT falling edge on the Triggered window table, sized for 2P line sync (see [EINT modes](#eint-trigger-modes)). |
 | `pico_v031_spidiag` | `+ SPI_DIAG=1` | Production + SPI/validity-gate **serial diagnostics**. Same SPI ingest — safe to deploy — but per-1000-message `Serial` prints run on core 0 and can cost the occasional frame. |
-| `pico_v031_bcmtest` | `+ STAGE2_SELFTEST=1` | BCM-via-PIO visual self-test. **No SPI ingest — DO NOT DEPLOY** for bench testing; re-flash a production env first. |
-| `pico_v031_bankwin` | `+ PANEL_CONSOLE=1` | LAB-286 bank-window bench build: production SPI ingest plus a USB console (`B0`/`B1` legacy/bank-window scan, `W` window table, `S` frame timing; see [`panel/README.md`](panel/README.md#bank-window-scan-lab-286)). Boots in legacy scan. A command typed while the arena streams can cost one frame; re-flash production over USB before any ISP session. |
-| `pico_v031_bankon` | `+ SCAN_BANK_WINDOWS_DEFAULT=1` | LAB-297 four-color trial build: production in every respect (SPI ingest, ISP, no console) but boots into the bank-window scan with the Option B table. **Four-color panels only** — on a green-only panel the `col % 4` groups would show as stripes. |
+| `pico_v031_bcmtest` | `+ STAGE2_SELFTEST=1` | Scan visual self-test (the env keeps its old name). **No SPI ingest — DO NOT DEPLOY** for bench testing; re-flash a production env first. |
+| `pico_v031_bankwin` | `+ PANEL_CONSOLE=1` | LAB-286 bank-window bench build: production SPI ingest plus a USB console (`B0`/`B1` scan mode, `W` window table, `S` frame timing, `X`/`G` messages and frames for a lone panel on USB; see [`panel/README.md`](panel/README.md#scan-and-brightness)). Boots in scan mode 0. A command typed while the arena streams can cost one frame; re-flash production over USB before any ISP session. |
+| `pico_v031_bankon` | `+ SCAN_BANK_WINDOWS_DEFAULT=1` | LAB-297 four-color trial build: production in every respect (SPI ingest, ISP, no console) but boots into scan mode 1 (bank windows) with the Option B table, or the table given at build time (`-DBANK_WINDOWS_NS=...`, with `-DDEAD_NS=...` for the ranges). **Four-color panels only** — on a green-only panel the `col % 4` groups would show as stripes. |
 | `pico_v031_twopiotimeouttest` | `+ TWOPIO_ROW_TIMEOUT_US=5` | Forced-fault repro for the two-PIO row-timeout recovery path (issue #21): every row burst times out, exercising the self-heal continuously. Same SPI ingest as production, but display timing is not representative — bench sessions only. Driven end-to-end by `tests/test_pr15_stuck_row_timeout.py` in [LED-Display_G6_Firmware_Arena](https://github.com/reiserlab/LED-Display_G6_Firmware_Arena). |
 | `pico_v031_twopiotimeoutdiag` | `+ TWOPIO_ROW_TIMEOUT_US=5 SPI_DIAG=1` | The forced-fault repro plus the SPI_DIAG heartbeat, which adds a live pin-state line (`PINS r=<rows> c=<cols>`, bit i = `ROW_PIN[i]`/`COL_PIN[i]` level; rows active-LOW = ON) for observing the fault at the GPIO level. |
 

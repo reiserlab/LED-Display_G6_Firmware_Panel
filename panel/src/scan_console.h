@@ -3,9 +3,10 @@
 // LAB-286 — USB console commands for the bank-window scan mode.
 //
 //   B          print scan mode + window table
-//   B0 / B1    legacy scan / bank windows
+//   B0 / B1    scan mode 0 (one LED type on the panel) / 1 (bank windows)
 //   W          print the window table
-//   W<t0>,<t1>,<t2>,<t3>   set the window table, ns at duty 255 (T0 violet,
+//   W<t0>,<t1>,<t2>,<t3>   set the window table, ns per row at level 15,
+//              range 0 (T0 violet,
 //              T1 blue, T2 green, T3 yellow-orange), e.g. W4200,5500,12700,22500
 //
 // The letters are free in every panel console (bcmtest, the PR #30 color
@@ -27,17 +28,16 @@ bool scan_console_command(const String &line);
 // command typed while the arena is streaming can cost that panel one frame.
 void panel_console_poll();
 
-#if DIM_SCAN_TEST
-// Test build (pico_v031_dimcon), LONE PANEL ON USB: messages from the console
+// PANEL_CONSOLE build, LONE PANEL ON USB: messages from the console
 // take the place of SPI reception, so a panel with no arena can be given
 // frames and commands.
 //   X<hex>   one whole message, bytes as on the wire (header with its parity
 //            bit, command, payload), e.g. a 0x05 request. At most 300 bytes.
 //            Display commands and 0x04 / 0x05 / 0x07 / 0x08 only: a query or
 //            an ISP command would wait forever for an SPI read of its reply.
-//   G<op>,<duty>,<rate>,<ms>[,<level>]   frame source: two built-in Gray_16
+//   G<op>,<range>,<rate>,<ms>[,<level>]   frame source: two built-in Gray_16
 //            frames in turn (left half lit, right half lit, at <level>,
-//            default 15) with display command <op> (hex: 30 31 34 35), <rate>
+//            default 15) with display command <op> (hex: 30 31), <rate>
 //            frames a second for <ms> ms (rate x ms / 1000 frames, rounded
 //            down, at least one), then the 'S' lines for that run: from the
 //            first frame to three scan periods after the last (the scan
@@ -51,7 +51,6 @@ void panel_console_poll();
 // over USB. While the frame source runs the panel does not read SPI.
 class Message;
 bool usb_bridge_take(Message &msg);
-#endif
 #endif
 
 #endif // SCAN_CONSOLE_H

@@ -7,7 +7,7 @@
 #include "messenger.h"
 #include "pattern.h"
 #include "display.h"
-#include "bcm.h"
+#include "scan_build.h"
 #include "layout.h"
 #include "display_scan_twopio.h"
 #include "predef_patterns.h"
@@ -24,21 +24,21 @@ Messenger messenger(display_queue, error_request_queue);
 
 #if STAGE2_SELFTEST
 // =======================================================================
-// STAGE2_SELFTEST mode — single-panel BCM visual validation.
+// STAGE2_SELFTEST mode — single-panel visual validation of the scan.
 // Skips messenger.initialize() (no SPI), instead pushes a 30-second cycle
 // of test patterns into display_queue from core 0. Banner prints to USB
-// serial; runtime commands let you retune base_T and probe single pixels.
+// serial; runtime commands let you set the scan period and probe single pixels.
 // =======================================================================
 
 static const uint32_t SELFTEST_PATTERN_DURATION_MS = 10000;  // 10 s per pattern
 static const int      SELFTEST_NUM_PATTERNS        = 6;
 // Full cycle = 6 × 10 s = 60 s. Originally 5 s; bumped to 10 s because the
-// sub-phase boundaries (esp. idx 4 duty_cycle ramp and idx 5 Oneshot demo) were
+// sub-phase boundaries (esp. idx 4 range staircase and idx 5 Oneshot demo) were
 // too brief for a human observer to register.
 
 // Per-pattern push policy state (file scope so loop() can track edges).
 static int      st_last_idx     = -1;
-static uint8_t  st_last_duty_cycle = 0xFF;
+static uint8_t  st_last_step = 0xFF;
 static uint32_t st_last_push_ms = 0;
 static Pattern  st_singlepixel;            // updated by 'p' command; pushed if set
 static bool     st_singlepixel_pending = false;
@@ -50,71 +50,68 @@ static void selftest_banner() {
     Serial.println("  STAGE2 SELFTEST BUILD - do not deploy to production");
     Serial.println("  Cycle: 60 s total, 6 patterns @ 10 s each");
     Serial.println("     0..10s:  all-off (Persistent, strict-off; no glow)");
-    Serial.println("    10..20s:  all-on Gray_2 duty_cycle=255 (full bright; USB current test)");
-    Serial.println("    20..30s:  checkerboard Gray_2 duty_cycle=192");
-    Serial.println("    30..40s:  horizontal Gray_16 gradient duty_cycle=255");
+    Serial.println("    10..20s:  all-on Gray_2 range 0 (full bright; USB current test)");
+    Serial.println("    20..30s:  checkerboard Gray_2 range 0");
+    Serial.println("    30..40s:  horizontal Gray_16 gradient range 0");
     Serial.println("    40..50s:  Uniform brightness staircase (Gray_2 all-on):");
-    Serial.println("              off / duty_cycle=1 / off / =16 / off / =64 / off / =255");
+    Serial.println("              off / range 4 / off / range 3 / off / range 2 / off / range 0");
     Serial.println("              All-off pulses bracket each lit step so floor vs off is clear");
     Serial.println("    50..60s:  Oneshot demo:");
     Serial.println("               50..52s dark | 52..57s dim glow @500Hz | 57..60s dark");
     Serial.println("  Phase transitions logged on serial as [idx=N t=...ms] <desc>");
-    Serial.print  ("  base_T = "); Serial.print(bcm_base_on_us, 2);
-    Serial.println(" us (runtime-tunable: \"b<float>\\n\")");
-    Serial.println("  Commands: b<float>=set base_T, r<int>=set scan period (us, 100..50000),");
-    Serial.println("            f<duty>/F<duty>=hold all-on Gray_2/Gray_16 field,");
-    Serial.println("            s<duty>/v<duty>=hold horiz/vert bright stripe on dim field, p<lr>,<lc>=single pixel,");
+    Serial.println("  Commands: r<int>=set scan period (us, 100..50000),");
+    Serial.println("            f<range>/F<range>=hold all-on Gray_2/Gray_16 field,");
+    Serial.println("            s<range>/v<range>=hold horiz/vert bright stripe on dim field, p<lr>,<lc>=single pixel,");
     Serial.println("            e<slot>=raise error glyph (slot 0=ERR, 1-5=PE01-05, 100=CE00),");
     Serial.println("            T=push Triggered all-on Gray_2 (drive GP45 with edges),");
     Serial.println("            g=push Gated checkerboard (drive GP45 level),");
     Serial.println("            x=toggle autocycle pause, t=timing benchmark, i=banner, ?=help");
-    Serial.println("  Bank windows (LAB-286): B=status, B0/B1=legacy/bank scan,");
+    Serial.println("  Bank windows (LAB-286): B=status, B0/B1=one LED type/bank windows,");
     Serial.println("            W<t0>,<t1>,<t2>,<t3>=window table in ns (e.g. W4200,5500,12700,22500)");
     Serial.println("======================================================");
 }
 
 static void selftest_help() {
     Serial.println("Commands:");
-    Serial.println("  b<float>     set bcm_base_on_us (e.g. b2.5)");
     Serial.println("  r<int>       set target scan period in us (100..50000; default 1000 = 1 kHz)");
-    Serial.println("  f<duty>      hold all-on Gray_2 field at duty_cycle (Persistent; pauses autocycle)");
-    Serial.println("  F<duty>      hold all-on Gray_16 field (intensity 15) at duty_cycle (Persistent)");
-    Serial.println("  s<duty>[,bg[,fg]]  horiz bright stripe on dim Gray_16 (bg/fg intensity 0..15; def 1,15)");
-    Serial.println("  v<duty>[,bg[,fg]]  vertical bright stripe on dim Gray_16 (e.g. v2,3,15)");
-    Serial.println("  p<lr>,<lc>   light single layout pixel at (lr,lc), Gray_2 duty_cycle=255");
+    Serial.println("  f<range>     hold all-on Gray_2 field at a range, 0 = full .. 4 = 1/16 (Persistent; pauses autocycle)");
+    Serial.println("  F<range>     hold all-on Gray_16 field (intensity 15) at a range (Persistent)");
+    Serial.println("  s<range>[,bg[,fg]]  horiz bright stripe on dim Gray_16 (bg/fg intensity 0..15; def 1,15)");
+    Serial.println("  v<range>[,bg[,fg]]  vertical bright stripe on dim Gray_16 (e.g. v2,3,15)");
+    Serial.println("  p<lr>,<lc>   light single layout pixel at (lr,lc), Gray_2 range 0");
     Serial.println("  e<slot>      raise an error glyph (e.g., e0=ERR, e1=PE01, e100=CE00)");
-    Serial.println("  T            push Triggered all-on Gray_2 pattern (V1 0x12) — one row per EINT falling edge on GP45, free-running (1 us BCM base)");
+    Serial.println("  T            push Triggered all-on Gray_2 pattern (V1 0x12) — one row per EINT falling edge on GP45, free-running (Triggered table)");
     Serial.println("  g            push Gated checkerboard pattern (V1 0x13) — refreshes only while GP45 is HIGH");
-    Serial.println("  t            scan-period timing benchmark across duty_cycle values");
+    Serial.println("  t            scan-period timing benchmark across the ranges");
     Serial.println("  x            toggle the 60s autocycle on/off — pause for clean T/g/p observation");
     Serial.println("  i            re-print the boot banner");
-    Serial.println("  B / B0 / B1  scan mode status / legacy scan / bank windows (LAB-286)");
-    Serial.println("  W<t0>,<t1>,<t2>,<t3>  bank-window table in ns at duty 255 (T0 violet..T3 yellow),");
+    Serial.println("  B / B0 / B1  scan mode status / one LED type / bank windows (LAB-286)");
+    Serial.println("  W<t0>,<t1>,<t2>,<t3>  bank-window table in ns at level 15, range 0 (T0 violet..T3 yellow),");
     Serial.println("               e.g. W4200,5500,12700,22500 (each 0..45000, sum <= 48000); W alone prints it");
     Serial.println("  ?            this help");
 }
 
 // Build all-off, all-on, checkerboard, gradient patterns. Helpers keep
 // selftest_push_pattern() readable.
-static void build_alloff(Pattern &pat, uint8_t duty_cycle, DisplayMode mode) {
+static void build_alloff(Pattern &pat, uint8_t range, DisplayMode mode) {
     pat.set_gray_level(GrayLevel::Gray_2);
-    pat.set_duty_cycle(duty_cycle);
+    pat.set_range(range);
     pat.set_mode(mode);
     pat.matrix().setZero();
 }
 
-static void build_allon_gray2(Pattern &pat, uint8_t duty_cycle, DisplayMode mode) {
+static void build_allon_gray2(Pattern &pat, uint8_t range, DisplayMode mode) {
     pat.set_gray_level(GrayLevel::Gray_2);
-    pat.set_duty_cycle(duty_cycle);
+    pat.set_range(range);
     pat.set_mode(mode);
     for (size_t i = 0; i < PANEL_SIZE; i++)
         for (size_t j = 0; j < PANEL_SIZE; j++)
             pat.matrix()(i, j) = 1;
 }
 
-static void build_checkerboard(Pattern &pat, uint8_t duty_cycle, DisplayMode mode) {
+static void build_checkerboard(Pattern &pat, uint8_t range, DisplayMode mode) {
     pat.set_gray_level(GrayLevel::Gray_2);
-    pat.set_duty_cycle(duty_cycle);
+    pat.set_range(range);
     pat.set_mode(mode);
     for (size_t i = 0; i < PANEL_SIZE; i++)
         for (size_t j = 0; j < PANEL_SIZE; j++)
@@ -125,11 +122,11 @@ static void build_checkerboard(Pattern &pat, uint8_t duty_cycle, DisplayMode mod
 // dim (intensity 1) Gray_16 field. LAB-43: the operator recalls this structured
 // pattern as a reliable trigger for the drifting-bright artifact, unlike a
 // uniform field. `vertical` selects a column stripe (cols 9,10) vs a row stripe
-// (rows 9,10). Global duty_cycle scales the whole thing (keep it low).
-static void build_stripe_gray16(Pattern &pat, uint8_t duty_cycle, bool vertical,
+// (rows 9,10). The range scales the whole thing.
+static void build_stripe_gray16(Pattern &pat, uint8_t range, bool vertical,
                                 uint8_t bg, uint8_t fg) {
     pat.set_gray_level(GrayLevel::Gray_16);
-    pat.set_duty_cycle(duty_cycle);
+    pat.set_range(range);
     pat.set_mode(DisplayMode::Persistent);
     for (size_t i = 0; i < PANEL_SIZE; i++)
         for (size_t j = 0; j < PANEL_SIZE; j++)
@@ -140,9 +137,9 @@ static void build_stripe_gray16(Pattern &pat, uint8_t duty_cycle, bool vertical,
     }
 }
 
-static void build_gradient_gray16(Pattern &pat, uint8_t duty_cycle, DisplayMode mode) {
+static void build_gradient_gray16(Pattern &pat, uint8_t range, DisplayMode mode) {
     pat.set_gray_level(GrayLevel::Gray_16);
-    pat.set_duty_cycle(duty_cycle);
+    pat.set_range(range);
     pat.set_mode(mode);
     for (size_t i = 0; i < PANEL_SIZE; i++)
         for (size_t j = 0; j < PANEL_SIZE; j++)
@@ -150,31 +147,32 @@ static void build_gradient_gray16(Pattern &pat, uint8_t duty_cycle, DisplayMode 
             pat.matrix()(i, j) = (uint8_t)((j * 15) / (PANEL_SIZE - 1));
 }
 
-// idx=4 staircase: uniform Gray_2 all-on pattern modulated by 4 duty_cycle levels,
-// bracketed by all-off pulses so the eye can distinguish "barely visible" from
-// "actually off." Returns 0 for the all-off segments.
+// idx=4 staircase: uniform Gray_2 all-on pattern at four ranges, bracketed
+// by all-off pulses so the eye can distinguish "barely visible" from
+// "actually off." Returns kStepOff for the all-off segments, else the range.
 //
 // Schedule across 10000 ms:
-//   [0.0,  0.5)s  → 0     (lead-in dark; baseline)
-//   [0.5,  2.5)s  → 1     (floor; ~0.5% of full — barely-visible glow)
-//   [2.5,  3.0)s  → 0     (separator)
-//   [3.0,  5.0)s  → 16    (~6% of full — clearly dim)
-//   [5.0,  5.5)s  → 0     (separator)
-//   [5.5,  7.5)s  → 64    (~25% of full — medium-bright)
-//   [7.5,  8.0)s  → 0     (separator)
-//   [8.0, 10.0)s  → 255   (full)
+//   [0.0,  0.5)s  → off   (lead-in dark; baseline)
+//   [0.5,  2.5)s  → 4     (1/16 of full)
+//   [2.5,  3.0)s  → off   (separator)
+//   [3.0,  5.0)s  → 3     (1/8)
+//   [5.0,  5.5)s  → off   (separator)
+//   [5.5,  7.5)s  → 2     (1/4)
+//   [7.5,  8.0)s  → off   (separator)
+//   [8.0, 10.0)s  → 0     (full)
 //
 // Each transition is logged on serial via the sub-phase log in
 // selftest_push_pattern.
-static uint8_t selftest_duty_cycle_for(uint32_t t_in_window_ms) {
-    if (t_in_window_ms <   500) return 0;
-    if (t_in_window_ms <  2500) return 1;
-    if (t_in_window_ms <  3000) return 0;
-    if (t_in_window_ms <  5000) return 16;
-    if (t_in_window_ms <  5500) return 0;
-    if (t_in_window_ms <  7500) return 64;
-    if (t_in_window_ms <  8000) return 0;
-    return 255;
+static const uint8_t kStepOff = 0xFE;
+static uint8_t selftest_step_for(uint32_t t_in_window_ms) {
+    if (t_in_window_ms <   500) return kStepOff;
+    if (t_in_window_ms <  2500) return 4;
+    if (t_in_window_ms <  3000) return kStepOff;
+    if (t_in_window_ms <  5000) return 3;
+    if (t_in_window_ms <  5500) return kStepOff;
+    if (t_in_window_ms <  7500) return 2;
+    if (t_in_window_ms <  8000) return kStepOff;
+    return 0;
 }
 
 // Push the right pattern for `idx`, with per-idx push cadence policy.
@@ -197,44 +195,29 @@ static void selftest_push_pattern(int idx, uint32_t t_ms) {
 
     if (idx == 4) {
         // Brightness staircase on a uniform Gray_2 all-on pattern. All-off
-        // pulses (duty_cycle=0) bracket each lit step so the eye can tell
-        // "barely visible glow" from "actually off." Log every transition
-        // with expected brightness percentage so the host operator has a
-        // numeric reference against what they're seeing.
-        uint8_t s = selftest_duty_cycle_for(t_in_window);
-        if (s != st_last_duty_cycle) {
+        // pulses bracket each lit step so the eye can tell "barely visible
+        // glow" from "actually off." Log every transition with the expected
+        // brightness so the host operator has a numeric reference.
+        uint8_t s = selftest_step_for(t_in_window);
+        if (s != st_last_step) {
             need_push = true;
-            Serial.print("  [idx=4 sub duty_cycle=");
-            Serial.print(s);
-            Serial.print(" t=");
+            Serial.print("  [idx=4 sub t=");
             Serial.print(t_in_window);
-            Serial.print("ms ~");
-            // Expected per-pixel duty as % of full (duty_cycle=255, intensity=15)
-            // Gray_2 at duty_cycle=s, intensity=1, single weight-15 plane:
-            //   ON cycles = max(450*15*s/255 - 5, 0) + 5  ≈ 26.5*s
-            // Duty at 1 kHz refresh ≈ ON cycles / 150_000 cycles
-            // As % of full (duty_cycle=255 → ~4.5% duty):
-            //   pct_of_full ≈ (s / 255) * 100
-            // Numerically: duty_cycle=1 → 0.4%, 16 → 6%, 64 → 25%, 255 → 100%
-            // (Slight nonlinearity at very low duty_cycle due to PIO 5-cycle floor.)
-            int pct = (s == 0) ? 0 : (s == 1) ? 1 : (int)((uint32_t)s * 100 / 255);
-            Serial.print(pct);
-            Serial.print("% of full");
-            if (s == 0) Serial.print(" (all-off baseline)");
-            else if (s == 1) Serial.print(" (FLOOR — barely visible; PIO overhead dominates)");
-            Serial.println("]");
+            if (s == kStepOff) {
+                Serial.println("ms all-off baseline]");
+            } else {
+                Serial.print("ms range "); Serial.print(s);
+                Serial.print(" = 1/"); Serial.print(1u << s);
+                Serial.println(" of full]");
+            }
         }
         if (need_push) {
-            // Uniform Gray_2 all-on pattern. At duty_cycle=0 the strict-off guard
-            // in precompute_bcm_data zeroes all column words so the panel goes
-            // fully dark regardless of pattern content. At duty_cycle>0 every
-            // pixel lights at the chosen modulation depth.
-            if (s == 0) {
+            if (s == kStepOff) {
                 build_alloff(pat, 0, DisplayMode::Persistent);
             } else {
                 build_allon_gray2(pat, s, DisplayMode::Persistent);
             }
-            st_last_duty_cycle = s;
+            st_last_step = s;
         }
     } else if (idx == 5) {
         // Oneshot brightness-contrast demo. A single Oneshot scan is ~45 µs of
@@ -250,16 +233,16 @@ static void selftest_push_pattern(int idx, uint32_t t_ms) {
         // be as bright as Persistent (idx 1); if it never sets, the window
         // would stay dark.
         if (t_in_window >= 2000 && t_in_window < 7000) {
-            build_allon_gray2(pat, 255, DisplayMode::Oneshot);
+            build_allon_gray2(pat, 0, DisplayMode::Oneshot);
             need_push = true;
         }
         // sub-phases 0..2s and 7..10s: no push, panel goes/stays dark
     } else if (need_push) {
         switch (idx) {
             case 0: build_alloff       (pat, 0,   DisplayMode::Persistent); break;
-            case 1: build_allon_gray2  (pat, 255, DisplayMode::Persistent); break;
-            case 2: build_checkerboard (pat, 192, DisplayMode::Persistent); break;
-            case 3: build_gradient_gray16(pat, 255, DisplayMode::Persistent); break;
+            case 1: build_allon_gray2  (pat, 0,   DisplayMode::Persistent); break;
+            case 2: build_checkerboard (pat, 0,   DisplayMode::Persistent); break;
+            case 3: build_gradient_gray16(pat, 0, DisplayMode::Persistent); break;
         }
     }
 
@@ -298,18 +281,18 @@ static void selftest_handle_serial() {
         return;
     }
     if (c == 't') {
-        // Timing benchmark. Drive each test duty_cycle value as a Persistent
+        // Timing benchmark. Drive all-off and each range as a Persistent
         // pattern, let core 1 stabilize on it, then measure scan period stats
         // over a fixed sampling window.
-        Serial.println("Scan-period benchmark (Gray_2 all-on @ different duty_cycle values):");
+        Serial.println("Scan-period benchmark (all-off, then Gray_2 all-on at each range):");
         Serial.print("  target_period_us = ");
         Serial.println(display_target_period_us);
-        const uint8_t test_duty_cyclees[] = {0, 1, 16, 64, 192, 255};
-        for (size_t k = 0; k < sizeof(test_duty_cyclees); k++) {
-            uint8_t s = test_duty_cyclees[k];
+        const uint8_t test_steps[] = {kStepOff, 4, 3, 2, 1, 0};
+        for (size_t k = 0; k < sizeof(test_steps); k++) {
+            uint8_t s = test_steps[k];
             Pattern bp;
-            if (s == 0) build_alloff(bp, 0, DisplayMode::Persistent);
-            else        build_allon_gray2(bp, s, DisplayMode::Persistent);
+            if (s == kStepOff) build_alloff(bp, 0, DisplayMode::Persistent);
+            else               build_allon_gray2(bp, s, DisplayMode::Persistent);
             // Drain any pending pattern then push ours; wait for core 1 to swap.
             queue_try_add(&display_queue, &bp);
             delay(100);
@@ -318,7 +301,8 @@ static void selftest_handle_serial() {
             ScanStats st; display_get_scan_stats(st);
             uint32_t avg_period = st.count ? (st.period_us_total / st.count) : 0;
             uint32_t avg_scan   = st.count ? (st.scan_us_total   / st.count) : 0;
-            Serial.print("  duty_cycle=");   Serial.print(s);
+            if (s == kStepOff) { Serial.print("  all-off"); }
+            else               { Serial.print("  range="); Serial.print(s); }
             Serial.print("  scans=");     Serial.print(st.count);
             Serial.print("  period(avg/min/max us)=");
             Serial.print(avg_period); Serial.print("/");
@@ -328,14 +312,14 @@ static void selftest_handle_serial() {
             Serial.print(avg_scan); Serial.print("/");
             Serial.print(st.scan_us_min); Serial.print("/");
             Serial.print(st.scan_us_max);
-            // Approximate duty cycle = scan / period (the scan time is when
+            // Lit share = scan / period (the scan time is when
             // some LED is being driven; the remainder is busy-wait padding).
             // For an all-on pattern, scan_us is also the "any LED ON" time.
-            uint32_t duty_pct_x100 = avg_period ? (uint32_t)((uint64_t)avg_scan * 10000 / avg_period) : 0;
-            Serial.print("  duty=");
-            Serial.print(duty_pct_x100 / 100);
+            uint32_t lit_pct_x100 = avg_period ? (uint32_t)((uint64_t)avg_scan * 10000 / avg_period) : 0;
+            Serial.print("  lit=");
+            Serial.print(lit_pct_x100 / 100);
             Serial.print(".");
-            int frac = duty_pct_x100 % 100;
+            int frac = lit_pct_x100 % 100;
             if (frac < 10) Serial.print("0");
             Serial.print(frac);
             Serial.println("%");
@@ -343,7 +327,7 @@ static void selftest_handle_serial() {
         // Restore the selftest cycle by invalidating last_idx so the next
         // loop iteration re-pushes whatever pattern idx requires.
         st_last_idx     = -1;
-        st_last_duty_cycle = 0xFF;
+        st_last_step = 0xFF;
         return;
     }
     if (c == 'k') {
@@ -351,9 +335,9 @@ static void selftest_handle_serial() {
         // and watch scan_us respond. The work overlaps the autonomous two-PIO
         // DMA burst, so scan stays flat until inject > per-row burst — the
         // reclaimable core-1 headroom the two-PIO scanner exposes.
-        Serial.println("Reclaimable-headroom (Gray_2 all-on duty=255; inject = free work us/row):");
+        Serial.println("Reclaimable-headroom (Gray_2 all-on range 0; inject = free work us/row):");
         const uint32_t injects[] = {0, 10, 20, 40};
-        Pattern bp; build_allon_gray2(bp, 255, DisplayMode::Persistent);
+        Pattern bp; build_allon_gray2(bp, 0, DisplayMode::Persistent);
         queue_try_add(&display_queue, &bp);
         delay(150);
         for (size_t k = 0; k < sizeof(injects) / sizeof(injects[0]); k++) {
@@ -374,7 +358,7 @@ static void selftest_handle_serial() {
         }
         g_bench_inject_us = 0;
         st_last_idx     = -1;
-        st_last_duty_cycle = 0xFF;
+        st_last_step = 0xFF;
         return;
     }
     if (c == 'j') {
@@ -383,10 +367,10 @@ static void selftest_handle_serial() {
         // ~1 s window. Two-PIO (DMA/PIO self-timed) should be near-flat;
         // CPU-rows carries per-plane handshake variability.
         Serial.println("Scan jitter (DWT; Gray_2 all-on; cyc + us/ns):");
-        const uint8_t duties[] = {64, 255};
+        const uint8_t ranges[] = {2, 0};
         uint32_t cpu = cycles_per_us ? cycles_per_us : 150;
-        for (size_t i = 0; i < sizeof(duties) / sizeof(duties[0]); i++) {
-            Pattern bp; build_allon_gray2(bp, duties[i], DisplayMode::Persistent);
+        for (size_t i = 0; i < sizeof(ranges) / sizeof(ranges[0]); i++) {
+            Pattern bp; build_allon_gray2(bp, ranges[i], DisplayMode::Persistent);
             queue_try_add(&display_queue, &bp);
             delay(150);
             display_reset_scan_stats();
@@ -394,7 +378,7 @@ static void selftest_handle_serial() {
             uint32_t cmin, cmax, cavg, ccount;
             display_get_scan_cycle_stats(cmin, cmax, cavg, ccount);
             uint32_t jit = (cmax >= cmin) ? (cmax - cmin) : 0;
-            Serial.print("  duty=");    Serial.print(duties[i]);
+            Serial.print("  range=");   Serial.print(ranges[i]);
             Serial.print("  frames=");  Serial.print(ccount);
             Serial.print("  scan avg="); Serial.print(cavg);
             Serial.print("cyc/");       Serial.print(cavg / cpu); Serial.print("us");
@@ -404,7 +388,7 @@ static void selftest_handle_serial() {
             Serial.print("cyc/");       Serial.print(jit * 1000 / cpu); Serial.println("ns");
         }
         st_last_idx     = -1;
-        st_last_duty_cycle = 0xFF;
+        st_last_step = 0xFF;
         return;
     }
     if (c == 'r') {
@@ -425,21 +409,6 @@ static void selftest_handle_serial() {
         Serial.print("  (= ");
         Serial.print(1000000UL / display_target_period_us);
         Serial.println(" Hz scan rate)");
-        return;
-    }
-    if (c == 'b') {
-        float v = line.substring(1).toFloat();
-        if (v <= 0.0f || v > 50.0f) {
-            Serial.print("ERR: base_T out of range (got "); Serial.print(v); Serial.println(", expected 0..50)");
-            return;
-        }
-        bcm_base_on_us = v;
-        // Force a re-push of the current pattern so Display::update() runs
-        // precompute_bcm_data() with the new base_T. Cheapest way: invalidate
-        // last-idx so the next selftest_push_pattern() rebuilds and enqueues.
-        st_last_idx     = -1;
-        st_last_duty_cycle = 0xFF;
-        Serial.print("base_T = "); Serial.print(bcm_base_on_us, 3); Serial.println(" us");
         return;
     }
     if (c == 'e') {
@@ -469,7 +438,7 @@ static void selftest_handle_serial() {
         // (square wave) to advance rows: one row per FALLING edge, wrapping
         // 19->0 until another pattern (the autocycle, or f/F/...) replaces it.
         Pattern p;
-        build_allon_gray2(p, 255, DisplayMode::Triggered);
+        build_allon_gray2(p, 0, DisplayMode::Triggered);
         if (!queue_try_add(&display_queue, &p)) {
             Serial.println("ERR: display_queue full");
             return;
@@ -477,7 +446,7 @@ static void selftest_handle_serial() {
         // Invalidate the cycle's last-pushed idx so the cycle re-pushes
         // its own pattern on the next iteration once Triggered completes.
         st_last_idx     = -1;
-        st_last_duty_cycle = 0xFF;
+        st_last_step = 0xFF;
         Serial.println("Triggered all-on Gray_2 queued; drive GP45 falling edges to advance rows (free-running)");
         return;
     }
@@ -486,13 +455,13 @@ static void selftest_handle_serial() {
         // tagged DisplayMode::Gated. Drive GP45 HIGH to enable display,
         // LOW to mask off. Persists until the next pattern arrives.
         Pattern p;
-        build_checkerboard(p, 192, DisplayMode::Gated);
+        build_checkerboard(p, 0, DisplayMode::Gated);
         if (!queue_try_add(&display_queue, &p)) {
             Serial.println("ERR: display_queue full");
             return;
         }
         st_last_idx     = -1;
-        st_last_duty_cycle = 0xFF;
+        st_last_step = 0xFF;
         Serial.println("Gated checkerboard queued; LEDs visible only while GP45 is HIGH");
         return;
     }
@@ -508,7 +477,7 @@ static void selftest_handle_serial() {
             return;
         }
         st_singlepixel.set_gray_level(GrayLevel::Gray_2);
-        st_singlepixel.set_duty_cycle(255);
+        st_singlepixel.set_range(0);
         st_singlepixel.set_mode(DisplayMode::Persistent);
         st_singlepixel.matrix().setZero();
         st_singlepixel.matrix()((size_t)lr, (size_t)lc) = 1;
@@ -528,29 +497,31 @@ static void selftest_handle_serial() {
         } else {
             // Force the next push by invalidating last-idx state.
             st_last_idx     = -1;
-            st_last_duty_cycle = 0xFF;
+            st_last_step = 0xFF;
             Serial.println("autocycle: RESUMED");
         }
         return;
     }
     if (c == 'f' || c == 'F') {
-        // Hold a uniform all-on field at a chosen duty_cycle, Persistent, and
-        // pause the autocycle so it stays up for the LAB-43 low-duty-artifact
+        // Hold a uniform all-on field at a chosen range, Persistent, and
+        // pause the autocycle so it stays up for the LAB-43 dim-artifact
         // eye test. 'f' = Gray_2 (intensity 1), 'F' = Gray_16 (intensity 15).
         // Reuses the st_singlepixel scratch buffer + pending flag (loop() pushes
-        // it while paused). Sweep with r<us> (refresh) and b<float> (base_T).
-        long v = line.substring(1).toInt();
-        if (v < 0 || v > 255) {
-            Serial.print("ERR: duty_cycle out of range (got ");
-            Serial.print(v); Serial.println(", expected 0..255)");
+        // it while paused). Sweep with r<us> (refresh).
+        // A missing or non-numeric argument is refused: toInt() would make
+        // it 0, the full range.
+        String arg = line.substring(1);
+        long v = arg.toInt();
+        if (arg.length() == 0 || !isDigit(arg[0]) || v > 255) {
+            Serial.println("ERR: expected f<range> or F<range>, range 0..4 (5..255 are dark)");
             return;
         }
-        uint8_t duty = (uint8_t)v;
+        uint8_t range = (uint8_t)v;
         if (c == 'f') {
-            build_allon_gray2(st_singlepixel, duty, DisplayMode::Persistent);
+            build_allon_gray2(st_singlepixel, range, DisplayMode::Persistent);
         } else {
             st_singlepixel.set_gray_level(GrayLevel::Gray_16);
-            st_singlepixel.set_duty_cycle(duty);
+            st_singlepixel.set_range(range);
             st_singlepixel.set_mode(DisplayMode::Persistent);
             for (size_t i = 0; i < PANEL_SIZE; i++)
                 for (size_t j = 0; j < PANEL_SIZE; j++)
@@ -560,27 +531,28 @@ static void selftest_handle_serial() {
         st_singlepixel_pending = true;
         Serial.print("hold all-on ");
         Serial.print(c == 'F' ? "Gray_16" : "Gray_2");
-        Serial.print(" duty_cycle="); Serial.print(duty);
+        Serial.print(" range="); Serial.print(range);
         Serial.println(" (Persistent); autocycle PAUSED — 'x' to resume");
         return;
     }
     if (c == 's' || c == 'v') {
         // Hold a bright stripe on a dim Gray_16 field. 's' = horizontal row
         // stripe, 'v' = vertical column stripe. LAB-43 structured-pattern repro.
-        // Format: <duty>[,<bg>[,<fg>]] — duty 0..255, bg/fg intensity 0..15
+        // Format: <range>[,<bg>[,<fg>]] — range 0..4, bg/fg intensity 0..15
         // (defaults bg=1, fg=15). E.g. "v2,3,15".
         String rest = line.substring(1);
         int c1 = rest.indexOf(',');
         int c2 = (c1 >= 0) ? rest.indexOf(',', c1 + 1) : -1;
-        long dutyv = rest.toInt();
+        long rangev = rest.toInt();
         long bgv = (c1 >= 0) ? rest.substring(c1 + 1).toInt() : 1;
         long fgv = (c2 >= 0) ? rest.substring(c2 + 1).toInt() : 15;
-        if (dutyv < 0 || dutyv > 255 || bgv < 0 || bgv > 15 || fgv < 0 || fgv > 15) {
-            Serial.println("ERR: expected <duty 0..255>[,<bg 0..15>[,<fg 0..15>]]");
+        if (rest.length() == 0 || !isDigit(rest[0])     // toInt() of no number is 0 = full
+                || rangev < 0 || rangev > 255 || bgv < 0 || bgv > 15 || fgv < 0 || fgv > 15) {
+            Serial.println("ERR: expected <range 0..4>[,<bg 0..15>[,<fg 0..15>]]");
             return;
         }
-        uint8_t duty = (uint8_t)dutyv;
-        build_stripe_gray16(st_singlepixel, duty, /*vertical=*/(c == 'v'),
+        uint8_t range = (uint8_t)rangev;
+        build_stripe_gray16(st_singlepixel, range, /*vertical=*/(c == 'v'),
                             (uint8_t)bgv, (uint8_t)fgv);
         autocycle_paused       = true;
         st_singlepixel_pending = true;
@@ -588,7 +560,7 @@ static void selftest_handle_serial() {
         Serial.print(c == 'v' ? "vertical" : "horizontal");
         Serial.print(" bright stripe (Gray_16, bg="); Serial.print((int)bgv);
         Serial.print(" stripe="); Serial.print((int)fgv);
-        Serial.print(") duty_cycle="); Serial.print(duty);
+        Serial.print(") range="); Serial.print(range);
         Serial.println(" (Persistent); autocycle PAUSED — 'x' to resume");
         return;
     }
@@ -687,7 +659,7 @@ void setup() {
     Serial.begin(BAUDRATE);
     queue_init(&display_queue, sizeof(Pattern), DISPLAY_QUEUE_SIZE);
     queue_init(&error_request_queue, sizeof(uint32_t), ERROR_REQUEST_QUEUE_SIZE);
-    scan_config_init();   // LAB-286: legacy scan until a console/arena request
+    scan_config_init();   // LAB-286: build-default scan mode until a console/arena request
     // Validate the INCBIN'd predefined-pattern blob. Logs to serial on
     // failure but never blocks boot — the error-display path falls back to
     // the compiled-in glyph in that case.
@@ -722,11 +694,7 @@ void setup() {
     messenger.initialize();
     Serial.println("[boot] G6 panel core0 ready (ISP firmware)");
 #if PANEL_CONSOLE
-#if DIM_SCAN_TEST
-    Serial.println("[boot] bench console (pico_v031_dimcon): type ? for help");
-#else
     Serial.println("[boot] bench console (pico_v031_bankwin): type ? for help");
-#endif
 #endif
 #endif
 #endif
@@ -745,10 +713,10 @@ void loop() {
         const char *desc = "?";
         switch (cur_idx) {
             case 0: desc = "all-off Persistent (strict-off test)"; break;
-            case 1: desc = "all-on Gray_2 duty_cycle=255 (full bright + USB-current stress)"; break;
-            case 2: desc = "checkerboard Gray_2 duty_cycle=192"; break;
-            case 3: desc = "Gray_16 horizontal gradient duty_cycle=255"; break;
-            case 4: desc = "Brightness staircase (Gray_2 all-on): off/1/off/16/off/64/off/255 (logged below)"; break;
+            case 1: desc = "all-on Gray_2 range 0 (full bright + USB-current stress)"; break;
+            case 2: desc = "checkerboard Gray_2 range 0"; break;
+            case 3: desc = "Gray_16 horizontal gradient range 0"; break;
+            case 4: desc = "Brightness staircase (Gray_2 all-on): off / range 4 / off / 3 / off / 2 / off / 0 (logged below)"; break;
             case 5: desc = "Oneshot demo: 2s dark | 5s glow | 3s dark"; break;
         }
         Serial.print("[idx=");
@@ -810,19 +778,19 @@ bool core1_separate_stack = true;
 Display display(display_queue, error_request_queue);
 
 void setup1() {
-    // S2.3: Stage 2 BCM display engine init.
+    // S2.3: display engine init.
     //
     // ORDER IS CRITICAL (Codex-flagged col-pin sequencing bug):
     //   1. cycles_per_us from clock_get_hz(clk_sys) — needed by precompute.
     //   2. display.initialize() — sets cols + rows to SIO outputs in dark
     //      resting state (cols LOW, rows HIGH).
-    //   3. init_index_maps() + precompute_scan_masks() — pure data.
+    //   3. init_index_maps() + plane_build_init() — pure data.
     //   4. twopio_init() — claims the row SM (PIO1) + col SM (PIO0) + two DMA
     //      channels, switches col + row pins from SIO to PIO and primes both
     //      SMs; returns false on resource failure. Caller fails dark.
     //      Once this runs, gpio_init() on the col/row pins (or anything that
     //      reverts pin function to SIO) will break the PIO output silently.
-    //   5. Seed a Persistent all-off boot_pat so the BCM engine refreshes
+    //   5. Seed a Persistent all-off boot_pat so the scan refreshes
     //      continuously even with no host pattern.
 
     cycles_per_us = clock_get_hz(clk_sys) / 1000000UL;
@@ -839,10 +807,7 @@ void setup1() {
     multicore_lockout_victim_init();
 
     init_index_maps();
-    precompute_scan_masks();
-#if FRAME_FAST_PATH
-    plane_build_init();          // pixel map of the fast plane builders (bcm.h)
-#endif
+    plane_build_init();          // pixel map of the row builder (scan_build.h)
 
     // Dual-PIO (rows on PIO1 + columns on PIO0) + dual-DMA scanner.
     if (!twopio_init()) {
@@ -852,12 +817,12 @@ void setup1() {
     }
 
     // Seed with all-off Persistent boot pattern so first scan iteration is
-    // valid and the BCM engine continuously refreshes (cleaner than
+    // valid and the scan continuously refreshes (cleaner than
     // Pattern's default Oneshot, which would leave Display::update()
     // returning early before any host pattern arrives).
     Pattern boot_pat;
     boot_pat.set_mode(DisplayMode::Persistent);
-    twopio_precompute(precompute_bcm_data(boot_pat));
+    twopio_precompute(precompute_scan_data(boot_pat, Scan::Units{}));
 }
 
 void loop1() {

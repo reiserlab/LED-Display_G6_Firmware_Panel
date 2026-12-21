@@ -7,8 +7,8 @@
 #include "scan_config.h"
 #include "display.h"
 #include "display_scan_twopio.h"
-#include "bcm.h"
-#if PANEL_CONSOLE && DIM_SCAN_TEST
+#include "scan_build.h"
+#if PANEL_CONSOLE
 #include <string.h>
 #include <pico/time.h>
 #include "message.h"
@@ -20,21 +20,21 @@ static const char *const BANK_NAMES[Bank::kNumBanks] = {"violet", "blue", "green
 static void print_scan_config() {
     const ScanConfig &cfg = scan_config_requested();
     Serial.print("scan mode: ");
-    Serial.print(cfg.mode == ScanMode::BankWindows ? "bank windows" : "legacy");
+    Serial.print(cfg.mode == ScanMode::BankWindows ? "bank windows" : "one LED type (all columns in every window)");
     Serial.println(scan_config_applied() ? "" : " (pending: core 1 applies it before its next frame)");
-    Serial.print("windows (ns at duty 255):");
+    Serial.print("windows (ns at level 15, range 0):");
     for (int k = 0; k < Bank::kNumBanks; k++) {
         Serial.print(" T"); Serial.print(k); Serial.print(' ');
         Serial.print(BANK_NAMES[k]); Serial.print('='); Serial.print(cfg.window_ns[k]);
     }
     Serial.print("  sum="); Serial.print(Bank::window_total_ns(cfg.window_ns));
-    Serial.println(cfg.mode == ScanMode::BankWindows ? "" : "  (used when bank windows are on)");
+    Serial.println();
     if (cfg.trig_set) {
-        Serial.print("Triggered table (ns at duty 255, set with 0x07):");
+        Serial.print("Triggered table (ns at level 15, range 0, set with 0x07):");
         for (int k = 0; k < Bank::kNumBanks; k++) { Serial.print(' '); Serial.print(cfg.trig_ns[k]); }
         Serial.print("  sum="); Serial.println(Bank::window_total_ns(cfg.trig_ns));
     } else {
-        Serial.println("Triggered table: not set (standard windows scaled by the Triggered base)");
+        Serial.println("Triggered table: not set (standard windows / 3)");
     }
 }
 
@@ -88,9 +88,9 @@ bool scan_console_command(const String &line) {
 
     ScanConfig cfg = scan_config_requested();
     if (c == 'B') {
-        if (arg == "0")      cfg.mode = ScanMode::Legacy;
+        if (arg == "0")      cfg.mode = ScanMode::OneType;
         else if (arg == "1") cfg.mode = ScanMode::BankWindows;
-        else { Serial.println("ERR: usage B (status), B0 (legacy scan), B1 (bank windows)"); return true; }
+        else { Serial.println("ERR: usage B (status), B0 (one LED type), B1 (bank windows)"); return true; }
     } else {
         if (!parse_windows(arg.c_str(), cfg.window_ns)) {
             Serial.println("ERR: usage W<t0>,<t1>,<t2>,<t3> in ns, e.g. W4200,5500,12700,22500");
@@ -110,23 +110,17 @@ bool scan_console_command(const String &line) {
 #endif
 
 static void print_help() {
-#if DIM_SCAN_TEST
-    Serial.println("G6 panel bench console (pico_v031_dimcon; production SPI ingest):");
-#else
     Serial.println("G6 panel bench console (pico_v031_bankwin; production SPI ingest):");
-#endif
     Serial.println("  B          scan mode + window table");
-    Serial.println("  B0 / B1    legacy scan / bank windows (LAB-286)");
+    Serial.println("  B0 / B1    one LED type / bank windows (LAB-286)");
     Serial.println("  W          window table");
-    Serial.println("  W<t0>,<t1>,<t2>,<t3>  windows in ns at duty 255 (T0 violet, T1 blue, T2 green,");
+    Serial.println("  W<t0>,<t1>,<t2>,<t3>  windows in ns at level 15, range 0 (T0 violet, T1 blue, T2 green,");
     Serial.println("             T3 yellow-orange); each 0..45000, sum <= 48000. Option B: W4200,5500,12700,22500");
     Serial.println("  S          frame timing since the last S (Persistent/Oneshot frames), then reset");
-#if DIM_SCAN_TEST
     Serial.println("  X<hex>     LONE PANEL: one whole message as on the wire, in place of SPI (no reply over USB;");
     Serial.println("             display commands and 0x04 0x05 0x07 0x08 only)");
-    Serial.println("  G<op>,<duty>,<rate>,<ms>[,<level>]  LONE PANEL: two half-lit Gray_16 frames in turn with");
+    Serial.println("  G<op>,<range>,<rate>,<ms>[,<level>]  LONE PANEL: two half-lit Gray_16 frames in turn with");
     Serial.println("             display command <op> (hex), <rate> frames/s for <ms> ms, then the S lines; rate 0 = one frame");
-#endif
     Serial.println("  ?          this help");
     Serial.println("Set the mode between arena runs: a command typed mid-stream can cost one frame.");
 }
@@ -154,7 +148,6 @@ static void print_scan_stats() {
     Serial.print("  JITTER="); Serial.print(jit);
     Serial.print("cyc/"); Serial.print(jit * 1000 / cpu);
     Serial.print("ns  row timeouts="); Serial.println(twopio_get_timeouts());
-#if DIM_SCAN_TEST
     {
         uint32_t bmin, bmax, bavg, bcount;
         display_get_build_cycle_stats(bmin, bmax, bavg, bcount);
@@ -162,8 +155,7 @@ static void print_scan_stats() {
         Serial.print("  build cyc avg/min/max="); Serial.print(bavg);
         Serial.print('/'); Serial.print(bmin);
         Serial.print('/'); Serial.print(bmax);
-        Serial.print("  build avg us="); Serial.print(bavg / cpu);
-        Serial.print("  fast path="); Serial.println(FRAME_FAST_PATH ? 1 : 0);
+        Serial.print("  build avg us="); Serial.println(bavg / cpu);
         uint32_t isum, imax, icount, igaps;
         display_get_start_interval_stats(isum, imax, icount, igaps);
         Serial.print("Persistent start-to-start us sum="); Serial.print(isum);
@@ -172,17 +164,15 @@ static void print_scan_stats() {
         Serial.print("  max="); Serial.print(imax);
         Serial.print("  gaps="); Serial.println(igaps);
     }
-#endif
     display_reset_scan_stats();
 }
 
-#if DIM_SCAN_TEST
 // ---- Lone panel on USB: console messages in place of SPI (scan_console.h) ----
 static uint8_t  s_inj[MESSAGE_MAXIMUM_SIZE];
 static size_t   s_inj_len = 0;            // a whole message waiting, 0 = none
 
 static bool     s_gen_on = false;
-static uint8_t  s_gen_op = 0, s_gen_duty = 0, s_gen_level = 15;
+static uint8_t  s_gen_op = 0, s_gen_range = 0, s_gen_level = 15;
 static uint32_t s_gen_rate = 0, s_gen_total = 0, s_gen_sent = 0, s_gen_late = 0;
 static uint64_t s_gen_start_us = 0, s_gen_last_us = 0;
 
@@ -199,7 +189,7 @@ static void gen_fill(Message &msg, int which) {
             msg.payload_at(row * 10 + b) = ((b < 5) == (which == 0)) ? lit : 0x00;
         }
     }
-    msg.payload_at(200) = s_gen_duty;
+    msg.payload_at(200) = s_gen_range;
     msg.set_parity_bit();
 }
 
@@ -263,9 +253,9 @@ static bool inject_allowed(uint8_t cmd) {
         default:
             break;
     }
-    // Display commands: Gray_2 0x10-0x13, Gray_16 0x30-0x37, stored frames
+    // Display commands: Gray_2 0x10-0x13, Gray_16 0x30-0x33, stored frames
     // 0x50-0x53 and 0x60-0x63.
-    return (cmd >= 0x10 && cmd <= 0x13) || (cmd >= 0x30 && cmd <= 0x37)
+    return (cmd >= 0x10 && cmd <= 0x13) || (cmd >= 0x30 && cmd <= 0x33)
         || (cmd >= 0x50 && cmd <= 0x53) || (cmd >= 0x60 && cmd <= 0x63);
 }
 
@@ -294,11 +284,11 @@ static void handle_inject(const char *p) {
     Serial.print("X queued bytes="); Serial.println((unsigned long)n);
 }
 
-// G<op>,<duty>,<rate>,<ms>[,<level>]: the frame source.
+// G<op>,<range>,<rate>,<ms>[,<level>]: the frame source.
 static void handle_gen(const char *p) {
     char *end = nullptr;
     unsigned long op = strtoul(p, &end, 16);
-    unsigned long v[4] = {255, 0, 0, 15};
+    unsigned long v[4] = {0, 0, 0, 15};
     int got = 0;
     bool bad = (end == p);                       // no command number
     while (!bad && got < 4 && *end == ',') {
@@ -307,16 +297,16 @@ static void handle_gen(const char *p) {
         if (end == start) bad = true;            // an empty field is not 0
     }
     if (bad || got < 3 || *end || op > 0xFF || v[0] > 255 || v[1] > 1000 || v[2] > 600000 || v[3] > 15) {
-        Serial.println("ERR: G<op hex>,<duty 0-255>,<rate 0-1000>,<ms>[,<level 0-15>]");
+        Serial.println("ERR: G<op hex>,<range 0-255>,<rate 0-1000>,<ms>[,<level 0-15>]");
         return;
     }
     auto it = PAYLOAD_SIZE_UMAP.find((uint8_t)op);
     if (it == PAYLOAD_SIZE_UMAP.end() || it->second != 201) {
-        Serial.println("ERR: G takes a Gray_16 display command (30 31 34 35 ...)");
+        Serial.println("ERR: G takes a Gray_16 display command (30 31 32 33)");
         return;
     }
     if (s_gen_on) { Serial.println("ERR: frame source running"); return; }
-    s_gen_op = (uint8_t)op; s_gen_duty = (uint8_t)v[0]; s_gen_level = (uint8_t)v[3];
+    s_gen_op = (uint8_t)op; s_gen_range = (uint8_t)v[0]; s_gen_level = (uint8_t)v[3];
     s_gen_sent = 0; s_gen_late = 0;
     if (v[1] == 0) {                       // one frame, through the X path
         static Message one;
@@ -333,13 +323,11 @@ static void handle_gen(const char *p) {
     s_gen_last_us  = s_gen_start_us;
     s_gen_on = true;
     Serial.print("GEN start op=0x"); Serial.print(s_gen_op, HEX);
-    Serial.print(" duty="); Serial.print(s_gen_duty);
+    Serial.print(" range="); Serial.print(s_gen_range);
     Serial.print(" rate="); Serial.print(v[1]);
     Serial.print(" ms="); Serial.println(v[2]);
 }
-#endif // DIM_SCAN_TEST
 
-#if DIM_SCAN_TEST
 // The text after the command letter (leading blanks skipped on both sides).
 static const char *buf_after_cmd(const char *buf) {
     while (*buf == ' ' || *buf == '\t') buf++;
@@ -347,7 +335,6 @@ static const char *buf_after_cmd(const char *buf) {
     while (*buf == ' ' || *buf == '\t') buf++;
     return buf;
 }
-#endif
 
 static void handle_line(const char *buf) {
     String line(buf);
@@ -356,21 +343,15 @@ static void handle_line(const char *buf) {
     if (scan_console_command(line)) return;
     char c = line.charAt(0);
     if (c == 'S')                 { print_scan_stats(); return; }
-#if DIM_SCAN_TEST
     if (c == 'X')                 { handle_inject(buf_after_cmd(buf)); return; }
     if (c == 'G')                 { handle_gen(buf_after_cmd(buf)); return; }
-#endif
     if (c == '?' || c == 'h')     { print_help(); return; }
     Serial.print("ERR: unknown cmd '"); Serial.print(c); Serial.println("' (try ?)");
 }
 
 void panel_console_poll() {
     static uint32_t last_ms = 0;
-#if DIM_SCAN_TEST
     static char     buf[640];   // X<hex>: a 203-byte frame is 407 characters
-#else
-    static char     buf[64];
-#endif
     static size_t   len = 0;
     static bool     overflow = false;
 

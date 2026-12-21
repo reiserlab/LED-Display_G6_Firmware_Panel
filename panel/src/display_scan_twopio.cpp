@@ -2,14 +2,14 @@
 //
 // Ported from G6_Panels_Test_Firmware/test_firmware/single_led/src/main.cpp
 // (Phase 4 "PIOFULL", commit bb26a44), adapted for production: per-row
-// arm+poll, columns DMA'd directly out of bcm_plane_data[], no jitter-measure
+// arm+poll, columns DMA'd directly out of scan_plane_data[], no jitter-measure
 // scaffolding (multicore_lockout / noInterrupts / DWT / GP43 probe stripped).
 // Hardened per codex-diff-review (LAB-43): coherent self-healing timeout path,
 // start-race-proof completion poll, SDK gpiobase accessor, partial-init unwind,
 // input guards, surfaced timeout counter.
 
 #include "constants.h"
-#include "bcm.h"
+#include "scan_build.h"
 #include "display_scan_twopio.h"
 
 
@@ -61,8 +61,8 @@ static const uint16_t twopio_col_program_insn[] = {
 };
 #define TWOPIO_COL_WRAP_TARGET 2
 #define TWOPIO_COL_WRAP        8
-// Per-bit-plane non-delay cycles (for the row-hold sum), distinct from
-// bcm.cpp's PIO_ON_OVERHEAD_CYCLES (=5) which governs column ON brightness.
+// Per-plane non-delay cycles (for the row-hold sum), distinct from
+// Bank::kOnOverheadCycles (=5, bank_logic.h) which governs column ON brightness.
 #define TWOPIO_COL_OVERHEAD    7
 
 static const pio_program_t twopio_col_program = {
@@ -95,11 +95,11 @@ static bool col_prog_added = false;
 static volatile uint32_t scan_timeouts = 0;
 
 // Per-row {pattern, delay} pairs. Pattern is 20-bit inverted one-hot (active
-// row LOW). Delay = sum of the row's column bit-plane durations + overhead +
-// margin, in PIO cycles. Columns are DMA'd straight from bcm_plane_data[r].
+// row LOW). Delay = sum of the row's column plane durations + overhead +
+// margin, in PIO cycles. Columns are DMA'd straight from scan_plane_data[r].
 static uint32_t row_data[PANEL_SIZE * 2];
 
-// Per-row completion-poll timeout. A full-duty Gray_16 row burst is ~50 us;
+// Per-row completion-poll timeout. The longest row burst is 50 us;
 // 2 ms is a generous backstop that only fires on a genuine SM/DMA hang.
 // Overridable via build_flags (see pico_v031_twopiotimeouttest in
 // platformio.ini) to force the timeout path for repro testing.
@@ -115,7 +115,7 @@ uint32_t twopio_get_timeouts() { return scan_timeouts; }
 // 2 ms self-heal timeout, so scan_timeouts stays 0) holds that row driven the
 // whole time → a localized bright burst. Thresholdless: track the worst single
 // -row wait per heartbeat window (read-and-cleared each window) plus the worst
-// ever, so a stall shows at ANY duty as rowmax >> the ~scan_us/20 per-row norm.
+// ever, so a stall shows in ANY range as rowmax >> the ~scan_us/20 per-row norm.
 static volatile uint32_t rowmax_win_us  = 0;   // worst row wait this window
 static volatile uint32_t rowmax_win_row = 0;
 static volatile uint32_t rowmax_all_us  = 0;   // worst row wait ever
@@ -334,7 +334,7 @@ bool twopio_init() {
     channel_config_set_read_increment(&dc, true);
     channel_config_set_write_increment(&dc, false);
     channel_config_set_dreq(&dc, pio_get_dreq(col_pio, col_sm, true));
-    dma_channel_configure(ch_col, &dc, &col_pio->txf[col_sm], &bcm_plane_data[0][0][0], 2, false);
+    dma_channel_configure(ch_col, &dc, &col_pio->txf[col_sm], &scan_plane_data[0][0][0], 2, false);
 
     twopio_prime();
     twopio_loaded = true;
@@ -350,23 +350,20 @@ bool twopio_init() {
 // ---------------------------------------------------------------------------
 void twopio_precompute(int nplanes) {
     if (nplanes < 1) nplanes = 1;
-    if (nplanes > BCM_MAX_PLANES) nplanes = BCM_MAX_PLANES;
+    if (nplanes > SCAN_PLANES) nplanes = SCAN_PLANES;
     const uint32_t ALL_ROWS_OFF_20  = 0xFFFFFu;   // 20-bit, all rows HIGH = OFF
     const uint32_t ROW_SAFETY_MARGIN = 10;        // PIO cycles of overshoot
-#if DIM_SCAN_TEST
-    // dim_logic.h computes the row length from the same two numbers.
-    static_assert(TWOPIO_COL_OVERHEAD == Dim::kPlaneOverheadCycles, "dim row budget: plane overhead");
-    static_assert(ROW_SAFETY_MARGIN == Dim::kRowMarginCycles, "dim row budget: row margin");
-#endif
-#if FRAME_FAST_PATH
-    // Test build: every builder in bcm.cpp writes the same delay words in all
-    // 20 rows (they depend on the table, duty and gray level, not on the
-    // pixels), so the row hold is summed once, from row 0, and not 20 times
-    // over up to 60 planes on every frame change. A builder with per-row
-    // delays would need the per-row sum below again.
+    // scan_logic.h computes the row length from the same two numbers.
+    static_assert(TWOPIO_COL_OVERHEAD == Scan::kPlaneOverheadCycles, "row budget: plane overhead");
+    static_assert(ROW_SAFETY_MARGIN == Scan::kRowMarginCycles, "row budget: row margin");
+    // The builder (scan_build.cpp) writes the same delay words in all 20
+    // rows (they depend on the table and the range, not on the pixels), so
+    // the row hold is summed once, from row 0, and not 20 times over 60
+    // planes on every frame change. A builder with per-row delays would
+    // need a per-row sum.
     uint32_t total_col_cycles = 0;
     for (int p = 0; p < nplanes; p++) {
-        total_col_cycles += bcm_plane_data[0][p][1] + TWOPIO_COL_OVERHEAD;
+        total_col_cycles += scan_plane_data[0][p][1] + TWOPIO_COL_OVERHEAD;
     }
     total_col_cycles += ROW_SAFETY_MARGIN;
     const uint32_t hold = (total_col_cycles > TWOPIO_ROW_OVERHEAD)
@@ -376,20 +373,6 @@ void twopio_precompute(int nplanes) {
         row_data[r * 2 + 0] = ALL_ROWS_OFF_20 & ~(1UL << (ROW_PIN[r] - 20));
         row_data[r * 2 + 1] = hold;
     }
-#else
-    for (int r = 0; r < PANEL_SIZE; r++) {
-        // Inverted one-hot on the GP20 base (ROW_PIN[r]-20 → bit 0..19).
-        row_data[r * 2 + 0] = ALL_ROWS_OFF_20 & ~(1UL << (ROW_PIN[r] - 20));
-        // Row hold = sum of the row's column plane wall-clock durations.
-        uint32_t total_col_cycles = 0;
-        for (int p = 0; p < nplanes; p++) {
-            total_col_cycles += bcm_plane_data[r][p][1] + TWOPIO_COL_OVERHEAD;
-        }
-        total_col_cycles += ROW_SAFETY_MARGIN;
-        row_data[r * 2 + 1] = (total_col_cycles > TWOPIO_ROW_OVERHEAD)
-                            ? (total_col_cycles - TWOPIO_ROW_OVERHEAD) : 1;
-    }
-#endif
 }
 
 // Block until the in-flight row burst completes, or timeout. The col-DMA
@@ -416,15 +399,15 @@ static bool wait_burst_done() {
 
 // ---------------------------------------------------------------------------
 bool twopio_scan_row(int r, int nplanes) {
-    if ((unsigned)r >= (unsigned)PANEL_SIZE || nplanes < 1 || nplanes > BCM_MAX_PLANES) {
+    if ((unsigned)r >= (unsigned)PANEL_SIZE || nplanes < 1 || nplanes > SCAN_PLANES) {
         return false;
     }
     // Row: 2 words {pattern, delay}. Col: nplanes {col_word, pio_delay} pairs,
-    // straight out of bcm_plane_data[r] (contiguous [BCM_MAX_PLANES][2]
+    // straight out of scan_plane_data[r] (contiguous [SCAN_PLANES][2]
     // layout). Start both in lockstep so they share a common phase origin.
     dma_channel_set_read_addr(ch_row, &row_data[r * 2], false);
     dma_channel_set_trans_count(ch_row, 2, false);
-    dma_channel_set_read_addr(ch_col, &bcm_plane_data[r][0][0], false);
+    dma_channel_set_read_addr(ch_col, &scan_plane_data[r][0][0], false);
     dma_channel_set_trans_count(ch_col, (uint)(nplanes * 2), false);
     dma_start_channel_mask((1u << ch_row) | (1u << ch_col));
 

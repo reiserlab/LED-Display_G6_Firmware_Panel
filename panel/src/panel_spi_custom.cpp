@@ -193,8 +193,8 @@ static void cs_test_release_cs() {
     busy_wait_us(1);
     pad_release(SPI_CS_PIN);
 }
-// kind 0: CS pulse with no clock. kind 1: a 5-byte 0x61 block (index 80, duty
-// 128), CS released inside the interrupt (hidden). kind 2: the same block with
+// kind 0: CS pulse with no clock. kind 1: a 5-byte 0x61 block (index 80, range
+// 1), CS released inside the interrupt (hidden). kind 2: the same block with
 // CS left low; a second alarm releases it 40 us later, so the poll loop sees
 // CS low like a normal transaction.
 static int64_t cs_test_release_cb(alarm_id_t, void *) { cs_test_release_cs(); return 0; }
@@ -205,7 +205,7 @@ static int64_t cs_test_cb(alarm_id_t, void *arg) {
         busy_wait_us(4);
         cs_test_release_cs();
     } else {
-        static const uint8_t blk[5] = {0x82, 0x61, 0x50, 0x00, 0x80};
+        static const uint8_t blk[5] = {0x82, 0x61, 0x50, 0x00, 0x01};
         pad_drive(SPI_SCK_PIN, true);          // MODE3: clock idles high
         pad_drive(SPI_MOSI_PIN, false);
         pad_drive(SPI_CS_PIN, false);
@@ -237,8 +237,8 @@ void panel_spi_debug_inject(uint32_t delay_us, uint8_t kind) {
 // ticks, so the main loop sees each transaction and can feed a long reply.
 // CIPO is sampled before each rising clock edge (MODE3) and kept per step.
 struct XStep { uint8_t is_query; uint8_t n; int8_t cap; uint16_t gap_ticks; };
-// A valid 5-byte duty block (V2 0x60, slot 0, duty 0x40; even parity).
-static const uint8_t kXBlock[5] = {0x02, 0x60, 0x00, 0x00, 0x40};
+// A valid 5-byte display block (V2 0x60, slot 0, range 1; even parity).
+static const uint8_t kXBlock[5] = {0x02, 0x60, 0x00, 0x00, 0x01};
 static const uint8_t kXQuery[5] = {0x83, 0x02, 0x00, 0x00, 0x00};
 // A message given on the bench console ('M'), sent by is_query == 3 steps.
 static uint8_t xs_custom_[PANEL_SPI_SCRIPT_MSG_MAX];
@@ -307,7 +307,7 @@ void panel_spi_debug_script(uint8_t deficit) {
     xs_i_ = 0; xs_byte_ = -1; xs_wait_ = 0;
     xs_busy_ = add_repeating_timer_us(-40, xs_tick, nullptr, &xs_timer_);
 }
-// Script: five duty blocks of `nbytes` clocked bytes each, `gap_ms` apart, each
+// Script: five display blocks of `nbytes` clocked bytes each, `gap_ms` apart, each
 // with its CIPO bytes captured (caps 0..4): shows the confirmation and the
 // reply tail as the SPI hardware drives them.
 void panel_spi_debug_blocks(uint8_t nbytes, uint16_t gap_ms) {

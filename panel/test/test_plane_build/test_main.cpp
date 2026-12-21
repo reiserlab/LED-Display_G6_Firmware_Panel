@@ -1,6 +1,6 @@
-// Host-side unit tests for the fast plane builders in src/plane_build.h
-// (prototype). They must give the same plane tables, bit for bit, as the
-// per-pixel builders the firmware runs today (bcm.cpp, dim_logic.h).
+// Host-side unit tests for the row builder in src/plane_build.h. It must
+// give the same plane table, bit for bit, as the per-pixel reference builder
+// in src/scan_logic.h.
 // Runs on the native platform (no hardware): pixi run test
 #include <unity.h>
 
@@ -8,7 +8,7 @@
 #include <string.h>
 
 #include "bank_logic.h"
-#include "dim_logic.h"
+#include "scan_logic.h"
 #include "plane_build.h"
 
 using namespace PlaneBuild;
@@ -87,60 +87,26 @@ static void fill(Fill f) {
   }
 }
 
-// --- reference builders: the firmware's own per-pixel code --------------------
+// --- reference builder: per pixel (scan_logic.h) --------------------------------
 
-// Counted scan, as precompute_dim_data() in bcm.cpp.
-static void ref_counted(bool gray2, const Dim::Units &u, uint32_t out[kSize][Dim::kPlanes][2]) {
-  static uint32_t words[kSize][Dim::kRounds];
+static void ref_counted(bool gray2, const Scan::Units &u, uint32_t out[kSize][Scan::kPlanes][2]) {
+  static uint32_t words[kSize][Scan::kRounds];
   memset(words, 0, sizeof words);
   for (int lr = 0; lr < kSize; lr++) {
     for (int lc = 0; lc < kSize; lc++) {
-      Dim::add_pixel(words[l2r[lr][lc]], l2c[lr][lc], Dim::pulses_for(px(lr, lc), gray2));
+      Scan::add_pixel(words[l2r[lr][lc]], l2c[lr][lc], Scan::pulses_for(px(lr, lc), gray2));
     }
   }
-  for (int r = 0; r < kSize; r++) Dim::row_planes(words[r], u, out[r]);
+  for (int r = 0; r < kSize; r++) Scan::row_planes(words[r], u, out[r]);
 }
 
-// Normal bank-window scan: build_plane_words() and the fill loop of
-// precompute_bank_data() in bcm.cpp. bits = 4 (Gray_16) or 1 (Gray_2).
-static void ref_bank(bool gray2, const uint32_t mask[4], const uint32_t delay[4][4],
-                     uint32_t out[kSize][16][2]) {
-  int bits = gray2 ? 1 : 4;
-  uint32_t words[kSize][4];
-  memset(words, 0, sizeof words);
-  for (int lr = 0; lr < kSize; lr++) {
-    for (int lc = 0; lc < kSize; lc++) {
-      uint8_t v = px(lr, lc) & (gray2 ? 0x01 : 0x0F);
-      for (int b = 0; b < bits; b++) {
-        bool set = gray2 ? (v != 0) : ((v >> b) & 1);
-        if (set) words[l2r[lr][lc]][b] |= (1UL << l2c[lr][lc]);
-      }
-    }
-  }
-  for (int r = 0; r < kSize; r++) {
-    for (int k = 0; k < 4; k++) {
-      for (int b = 0; b < bits; b++) {
-        int p = Bank::plane_index(k, b, bits);
-        out[r][p][0] = words[r][b] & mask[k];
-        out[r][p][1] = delay[k][b];
-      }
-    }
-  }
-}
-
-// --- the fast builders, whole frame --------------------------------------------
+// --- the row builder, whole frame ----------------------------------------------
 
 static PixelMap map;
 
-static void fast_counted(bool gray2, const Dim::Units &u, uint32_t out[kSize][Dim::kPlanes][2]) {
+static void fast_counted(bool gray2, const Scan::Units &u, uint32_t out[kSize][Scan::kPlanes][2]) {
   for (int r = 0; r < kSize; r++)
     counted_row_planes(pix, map.offs[r], gray2, u.mask, u.delay, out[r]);
-}
-
-static void fast_bank(bool gray2, const uint32_t mask[4], const uint32_t delay[4][4],
-                      uint32_t out[kSize][16][2]) {
-  for (int r = 0; r < kSize; r++)
-    bank_row_planes(pix, map.offs[r], gray2, mask, delay, out[r]);
 }
 
 // --- tests -------------------------------------------------------------------
@@ -175,73 +141,50 @@ void test_level_masks_partition_the_row() {
   }
 }
 
-static void check_counted(bool gray2, const uint16_t table[4]) {
-  static uint32_t a[kSize][Dim::kPlanes][2];
-  static uint32_t b[kSize][Dim::kPlanes][2];
-  Dim::Units u = Dim::units_for(table, 150);
+static const uint16_t kDead[4] = {39, 25, 26, 13};
+
+static void check_counted(bool gray2, const uint16_t table[4], bool per_bank, uint8_t range) {
+  static uint32_t a[kSize][Scan::kPlanes][2];
+  static uint32_t b[kSize][Scan::kPlanes][2];
+  Scan::Units u = Scan::units_for(table, kDead, per_bank, range, 150);
   memset(a, 0xA5, sizeof a);
   memset(b, 0x5A, sizeof b);
   ref_counted(gray2, u, a);
   fast_counted(gray2, u, b);
-  TEST_ASSERT_EQUAL_UINT32_ARRAY(&a[0][0][0], &b[0][0][0], kSize * Dim::kPlanes * 2);
-}
-
-static void check_bank(bool gray2, const uint32_t mask[4]) {
-  // Planes the builder does not write (Gray_2 writes 4 of 16) must be left
-  // alone: both tables start from the same fill.
-  static uint32_t a[kSize][16][2];
-  static uint32_t b[kSize][16][2];
-  const uint32_t delay[4][4] = {{1, 2, 3, 4}, {5, 6, 7, 8}, {9, 10, 11, 12}, {13, 14, 15, 16}};
-  memset(a, 0x3C, sizeof a);
-  memset(b, 0x3C, sizeof b);
-  ref_bank(gray2, mask, delay, a);
-  fast_bank(gray2, mask, delay, b);
-  TEST_ASSERT_EQUAL_UINT32_ARRAY(&a[0][0][0], &b[0][0][0], kSize * 16 * 2);
+  TEST_ASSERT_EQUAL_UINT32_ARRAY(&a[0][0][0], &b[0][0][0], kSize * Scan::kPlanes * 2);
 }
 
 static const Fill kFills[] = {kRandom, kAllOff, kAllFull, kLevelByColumn, kSparse, kHighBits};
 
-void test_counted_scan_matches_the_firmware_builder() {
+void test_counted_scan_matches_the_reference_builder() {
   const uint16_t tables[][4] = {
-    {53, 40, 53, 33}, {73, 67, 93, 60}, {513, 660, 1073, 753}, {67, 80, 0, 33}, {0, 0, 0, 0}};
+    {7700, 9900, 16100, 11300}, {3200, 4500, 10200, 29900}, {2567, 3300, 5367, 3767},
+    {7700, 9900, 0, 11300}, {0, 0, 0, 0}};
   panel_map();
   make_map(l2r, l2c, 1, kSize, map);
   for (const auto &t : tables) {
     for (Fill f : kFills) {
-      for (int n = 0; n < 20; n++) {
+      for (int n = 0; n < 8; n++) {
         fill(f);
-        check_counted(false, t);
-        check_counted(true, t);
+        uint8_t range = (uint8_t)(n % 6);            // 5 = a range that does not exist: dark
+        check_counted(false, t, true, range);
+        check_counted(true, t, true, range);
+        check_counted(false, t, false, range);       // scan mode 0: all columns in every plane
+        check_counted(true, t, false, range);
       }
     }
   }
 }
 
-void test_normal_scan_matches_the_firmware_builder() {
-  const uint32_t dark_blue[4] = {Bank::kBankMask[0], 0, Bank::kBankMask[2], Bank::kBankMask[3]};
-  panel_map();
-  make_map(l2r, l2c, 1, kSize, map);
-  for (Fill f : kFills) {
-    for (int n = 0; n < 20; n++) {
-      fill(f);
-      check_bank(false, Bank::kBankMask);
-      check_bank(false, dark_blue);
-      check_bank(true, Bank::kBankMask);
-      check_bank(true, dark_blue);
-    }
-  }
-}
-
 void test_any_one_to_one_map() {
-  const uint16_t t[4] = {73, 67, 93, 60};
+  const uint16_t t[4] = {7700, 9900, 16100, 11300};
   for (int m = 0; m < 50; m++) {
     random_map();
     make_map(l2r, l2c, 1, kSize, map);
     fill(kRandom);
-    check_counted(false, t);
-    check_counted(true, t);
-    check_bank(false, Bank::kBankMask);
-    check_bank(true, Bank::kBankMask);
+    check_counted(false, t, true, (uint8_t)(m % 5));
+    check_counted(true, t, true, (uint8_t)(m % 5));
+    check_counted(false, t, false, (uint8_t)(m % 5));
   }
 }
 
@@ -268,8 +211,7 @@ int main(int, char **) {
   UNITY_BEGIN();
   RUN_TEST(test_map_is_the_inverse_of_the_layout_tables);
   RUN_TEST(test_level_masks_partition_the_row);
-  RUN_TEST(test_counted_scan_matches_the_firmware_builder);
-  RUN_TEST(test_normal_scan_matches_the_firmware_builder);
+  RUN_TEST(test_counted_scan_matches_the_reference_builder);
   RUN_TEST(test_any_one_to_one_map);
   RUN_TEST(test_row_major_pixel_buffer);
   return UNITY_END();
