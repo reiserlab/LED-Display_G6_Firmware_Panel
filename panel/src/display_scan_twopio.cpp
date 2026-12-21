@@ -11,6 +11,8 @@
 #include "constants.h"
 #include "scan_build.h"
 #include "display_scan_twopio.h"
+#include "twopio_program.h"
+#include "bank_logic.h"
 
 
 #include <Arduino.h>
@@ -19,32 +21,18 @@
 #include <pico/time.h>
 
 // ---------------------------------------------------------------------------
-// PIO programs (identical shape on both axes; same as the donor's PIOFULL).
-//
-// Row SM (PIO1, GPIOBASE=16, out base GP20, 20 pins). Init pulls all-rows-OFF
-// (0xFFFFF) into Y; per row: pull pattern (active row LOW), OUT rows, pull
-// delay, delay loop (holds the row for the whole column burst), restore Y,
-// OUT all-rows-OFF, wrap to pull (stall for next row).
-//   addr 0: pull block            ; init: all-rows-OFF mask
-//   addr 1: mov y, osr            ; y = permanent all-rows-OFF
-//   addr 2: pull block   [wrap tgt]; row pattern (active row LOW, others HIGH)
-//   addr 3: out pins, 20          ; drive rows
-//   addr 4: pull block            ; delay count
-//   addr 5: mov x, osr
-//   addr 6: jmp x--, 6            ; delay loop
-//   addr 7: mov osr, y            ; restore all-rows-OFF
-//   addr 8: out pins, 20  [wrap]  ; all rows OFF, wrap to addr 2 (stall)
-static const uint16_t twopio_row_program_insn[] = {
-    0x80a0, 0xa047, 0x80a0, 0x6014, 0x80a0, 0xa027, 0x0046, 0xa0e2, 0x6014,
-};
-#define TWOPIO_ROW_WRAP_TARGET 2
-#define TWOPIO_ROW_WRAP        8
+// PIO programs: the instruction words, what each cycle does and the cycle
+// counts are in twopio_program.h (stepped by test/test_twopio_program).
+static_assert(sizeof(TwoPio::kRowProgram) / sizeof(uint16_t) == TwoPio::kRowProgramLength, "row program length");
+static_assert(sizeof(TwoPio::kColProgram) / sizeof(uint16_t) == TwoPio::kColProgramLength, "col program length");
+#define TWOPIO_ROW_WRAP_TARGET TwoPio::kWrapTarget
+#define TWOPIO_ROW_WRAP        TwoPio::kRowWrap
 // Per-row non-delay cycles: pull+out+pull+mov+jmp_entry+mov+out = 7.
-#define TWOPIO_ROW_OVERHEAD    7
+#define TWOPIO_ROW_OVERHEAD    TwoPio::kRowOverhead
 
 static const pio_program_t twopio_row_program = {
-    .instructions = twopio_row_program_insn,
-    .length = 9,
+    .instructions = TwoPio::kRowProgram,
+    .length = TwoPio::kRowProgramLength,
     .origin = -1,
     .pio_version = 0,
 #if PICO_PIO_VERSION > 0
@@ -52,22 +40,21 @@ static const pio_program_t twopio_row_program = {
 #endif
 };
 
-// Col SM (PIO0, GPIOBASE=0, out base GP0, 20 pins). The retired v0.2.1
-// single-PIO led_col_program with the terminal `irq wait 0` removed — the col SM
-// loops autonomously, pulling the next {pattern, delay} as soon as DMA
-// provides it, and stalls at `pull block` when DMA stops feeding it.
-static const uint16_t twopio_col_program_insn[] = {
-    0x80a0, 0xa047, 0x80a0, 0x6014, 0x80a0, 0xa027, 0x0046, 0xa0e2, 0x6014,
-};
-#define TWOPIO_COL_WRAP_TARGET 2
-#define TWOPIO_COL_WRAP        8
+// Col SM (PIO0, GPIOBASE=0, out base GP0, 20 pins). Loops autonomously,
+// pulling the next plane word as soon as DMA provides it, and stalls at the
+// `pull block` of a plane (columns OFF) when DMA stops feeding it.
+#define TWOPIO_COL_WRAP_TARGET TwoPio::kWrapTarget
+#define TWOPIO_COL_WRAP        TwoPio::kColWrap
 // Per-plane non-delay cycles (for the row-hold sum), distinct from
-// Bank::kOnOverheadCycles (=5, bank_logic.h) which governs column ON brightness.
-#define TWOPIO_COL_OVERHEAD    7
+// Bank::kOnOverheadCycles (bank_logic.h), the cycles a plane is lit on top of
+// its delay word.
+#define TWOPIO_COL_OVERHEAD    TwoPio::kColPlaneOverhead
+static_assert(TwoPio::kColOnOverhead == Bank::kOnOverheadCycles, "column ON overhead: program and bank_logic.h");
+static_assert(TwoPio::kColDelayBits == Scan::kPlaneDelayBits, "plane word: program and scan_logic.h");
 
 static const pio_program_t twopio_col_program = {
-    .instructions = twopio_col_program_insn,
-    .length = 9,
+    .instructions = TwoPio::kColProgram,
+    .length = TwoPio::kColProgramLength,
     .origin = -1,
     .pio_version = 0,
 #if PICO_PIO_VERSION > 0
@@ -201,7 +188,8 @@ static void twopio_prime() {
     pio_sm_set_enabled(row_pio, row_sm, true);
     pio_sm_set_enabled(col_pio, col_sm, true);
     pio_sm_put_blocking(row_pio, row_sm, 0xFFFFFu);   // primes Y for the next row's restore
-    pio_sm_put_blocking(col_pio, col_sm, 0x00000u);
+    pio_sm_put_blocking(col_pio, col_sm, 0x00000u);   // the column program's one-time word (it
+                                                      // clears its pins with `mov pins, null`)
 }
 
 // ---------------------------------------------------------------------------
@@ -334,7 +322,7 @@ bool twopio_init() {
     channel_config_set_read_increment(&dc, true);
     channel_config_set_write_increment(&dc, false);
     channel_config_set_dreq(&dc, pio_get_dreq(col_pio, col_sm, true));
-    dma_channel_configure(ch_col, &dc, &col_pio->txf[col_sm], &scan_plane_data[0][0][0], 2, false);
+    dma_channel_configure(ch_col, &dc, &col_pio->txf[col_sm], &scan_plane_data[0][0], 1, false);
 
     twopio_prime();
     twopio_loaded = true;
@@ -363,7 +351,7 @@ void twopio_precompute(int nplanes) {
     // need a per-row sum.
     uint32_t total_col_cycles = 0;
     for (int p = 0; p < nplanes; p++) {
-        total_col_cycles += scan_plane_data[0][p][1] + TWOPIO_COL_OVERHEAD;
+        total_col_cycles += Scan::plane_delay(scan_plane_data[0][p]) + TWOPIO_COL_OVERHEAD;
     }
     total_col_cycles += ROW_SAFETY_MARGIN;
     const uint32_t hold = (total_col_cycles > TWOPIO_ROW_OVERHEAD)
@@ -402,13 +390,13 @@ bool twopio_scan_row(int r, int nplanes) {
     if ((unsigned)r >= (unsigned)PANEL_SIZE || nplanes < 1 || nplanes > SCAN_PLANES) {
         return false;
     }
-    // Row: 2 words {pattern, delay}. Col: nplanes {col_word, pio_delay} pairs,
-    // straight out of scan_plane_data[r] (contiguous [SCAN_PLANES][2]
-    // layout). Start both in lockstep so they share a common phase origin.
+    // Row: 2 words {pattern, delay}. Col: nplanes plane words, straight out
+    // of scan_plane_data[r] (contiguous [SCAN_PLANES] layout). Start both in
+    // lockstep so they share a common phase origin.
     dma_channel_set_read_addr(ch_row, &row_data[r * 2], false);
     dma_channel_set_trans_count(ch_row, 2, false);
-    dma_channel_set_read_addr(ch_col, &scan_plane_data[r][0][0], false);
-    dma_channel_set_trans_count(ch_col, (uint)(nplanes * 2), false);
+    dma_channel_set_read_addr(ch_col, &scan_plane_data[r][0], false);
+    dma_channel_set_trans_count(ch_col, (uint)nplanes, false);
     dma_start_channel_mask((1u << ch_row) | (1u << ch_col));
 
 #if STAGE2_SELFTEST

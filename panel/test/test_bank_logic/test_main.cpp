@@ -52,9 +52,11 @@ void test_window_limits() {
 // --- PIO delay word ----------------------------------------------------------
 
 void test_pio_delay_floor() {
-  TEST_ASSERT_EQUAL_UINT32(37, pio_delay(42));
-  TEST_ASSERT_EQUAL_UINT32(0, pio_delay(5));
-  TEST_ASSERT_EQUAL_UINT32(0, pio_delay(1));   // floor: the plane still lights 5 cycles
+  TEST_ASSERT_EQUAL_UINT32(40, pio_delay(42));
+  TEST_ASSERT_EQUAL_UINT32(1, pio_delay(3));
+  TEST_ASSERT_EQUAL_UINT32(0, pio_delay(2));
+  TEST_ASSERT_EQUAL_UINT32(0, pio_delay(1));   // floor: the plane still lights 2 cycles
+  TEST_ASSERT_EQUAL_UINT32(2, kOnOverheadCycles);
   TEST_ASSERT_EQUAL_UINT32(0, pio_delay(0));
 }
 

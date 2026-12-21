@@ -17,7 +17,7 @@ class Pattern {
         void set_gray_level(GrayLevel gray_level);
 
         // Range: the last byte of a display command. Range r lights every
-        // pixel at nominally 1 / 2^r of range 0 (0 = full ... 5 = 1/32, the
+        // pixel at nominally 1 / 2^r of range 0 (0 = full ... 6 = 1/64, the
         // high ranges coarse: scan_logic.h); any other
         // value is dark (scan_logic.h).
         uint8_t range();

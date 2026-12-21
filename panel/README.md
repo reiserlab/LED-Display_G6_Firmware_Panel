@@ -81,22 +81,24 @@ level is made from the **number** of pulses, all of the same width
 
 - **Row slot:** 15 rounds. In each round every LED type (bank,
   `bank = sch_col % 4`) gets one unit pulse; a pixel at gray level g is lit in g
-  rounds (a lit Gray_2 pixel in all 15). 60 `{col_word, delay}` planes per row
-  in the column DMA stream (`scan_plane_data`); the row SM holds the row for
-  the sum.
+  rounds (a lit Gray_2 pixel in all 15). 60 planes per row in the column DMA
+  stream (`scan_plane_data`), one word each: the PIO delay in bits 0 to 11,
+  the 20 columns above it; the row SM holds the row for the sum.
 - **Window table:** ns a bank is lit per row at level 15 and range 0; the unit
   pulse is a 15th of it. Default (Option B, v0.4 LEDs): `4200, 5500, 12700,
   22500`. v0.5 panels: `7700, 9900, 16100, 11300`. A window of 0 keeps that
   bank dark. Limits: each ≤ 45000 ns, sum ≤ 48000 ns; the row is the sum plus
-  0.9 to 2 µs and stays inside the 50 µs row slot of the 1 kHz scan.
+  1.3 to 2 µs and stays inside the 50 µs row slot of the 1 kHz scan.
 - **Range:** the last byte of every display command (it was the duty cycle).
-  `0` = full, `1` = 1/2, `2` = 1/4, `3` = 1/8, `4` = 1/16, `5` = 1/32; **any other
-  value is dark**. Range 5 is the last step and is coarse, not held to 5 %: on the
-  v0.5 standard table the lit time is 2 to 5 clock cycles per pulse and one LED
-  type is on the 33 ns floor; with shorter windows (v0.4 violet, a Triggered
-  table) more types are on the floor and it is not a halving. Not measured. The range changes the unit pulse width, never the counts:
+  `0` = full, `1` = 1/2, `2` = 1/4, `3` = 1/8, `4` = 1/16, `5` = 1/32, `6` = 1/64;
+  **any other value is dark**. Ranges 5 and 6 are the last steps and are coarse,
+  not held to 5 %: on the v0.5 standard table the lit time past the dead time
+  is 14 to 34 ns per pulse at range 5 and 8 to 14 ns at range 6 (one or two
+  clock cycles), and with shorter windows (v0.4 violet, a Triggered table) a
+  type can stop getting shorter, so it is not a halving. Not measured. The
+  range changes the unit pulse width, never the counts:
   `on = dead + (window / 15 - dead) / 2^range`, to the nearest clock cycle,
-  5 cycles (33 ns) at least. `dead` is the time an LED type loses at the start
+  2 cycles (13 ns) at least. `dead` is the time an LED type loses at the start
   of a pulse (`DEAD_NS`, a build constant).
 - **Scan mode** (`0x05`): 1 = one LED type per column (four-color panels): at
   most 5 LEDs of a row conduct at a time. 0 = one LED type on the whole panel:
@@ -108,8 +110,10 @@ level is made from the **number** of pulses, all of the same width
   none is set. The limits are the scan's, not a rig's: the host must check a
   Triggered row, plus about 1 µs trigger latency, against the scanner's gap
   and line period. The row is longer than the sum of the table: at range 0 the
-  sum + 0.2 µs per lit bank + 0.7 µs per dark bank + 0.07 µs (`0 0 0 16000`
-  makes an 18.37 µs row).
+  sum + 0.3 µs per lit bank + 0.5 µs per dark bank + 0.07 µs, give or take
+  0.05 µs per lit bank because each unit pulse is rounded to a clock cycle
+  (`0 0 0 16000` makes a 17.87 µs row; `3850 3850 3850 4050` makes 17.07 µs,
+  not 16.87). The exact number is `Scan::row_cycles()` in `scan_logic.h`.
 - **Trigger edge:** a Triggered row starts on the falling edge of EINT by
   default; flag bit 0 of `0x07` selects the rising edge. It is set, stored,
   erased and read back with the Triggered table and is part of the
@@ -139,13 +143,13 @@ level is made from the **number** of pulses, all of the same width
 - **Limits of the ranges:** a range halves the time past the dead time, in
   whole clock cycles (6.67 ns). Where a unit pulse is already close to the
   dead time (short Triggered windows), the higher ranges are coarse or equal:
-  the v0.4 table / 3 gives its violet and blue the same pulse at ranges 3
-  and 4. In scan mode 0 the four pulses of a round follow each other 13 ns
+  the v0.4 table / 3 gives its violet the same pulse at ranges 3 to 6 and
+  its blue at ranges 4 to 6. In scan mode 0 the four pulses of a round follow each other 20 ns
   apart on the same LED, so they act as one longer pulse: gray levels and
   ranges are not measured there.
 - **Not built:** dead times stored per panel (they are a build constant, and
   not part of the configuration checksum); the row length in the read-back;
-  ranges below 1/32 (a pulse cannot get shorter: fewer pulses would be needed); per-row droop compensation.
+  ranges below 1/64 (the pulses are at the LEDs' dead times: fewer pulses would be needed); per-row droop compensation.
 
 ## Bench testing
 

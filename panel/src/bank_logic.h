@@ -36,14 +36,16 @@ constexpr uint16_t kDefaultWindowNs[kNumBanks] = {BANK_WINDOWS_NS};
 
 // Table limits. One window may take 45 µs; the four together may not exceed
 // 48 µs, so the row the scan makes from the table (scan_logic.h: 15 unit
-// pulses per bank plus 0.9 to 2 µs of overhead) stays inside the 50 µs row
+// pulses per bank plus 1.3 to 2 µs of overhead) stays inside the 50 µs row
 // slot of the 1 kHz scan.
 constexpr uint32_t kMaxWindowNs = 45000;
 constexpr uint32_t kMaxTotalNs  = 48000;
 
 // Column-program ON overhead: a plane with PIO delay x lights its columns for
-// x + 5 cycles, so 5 cycles (33 ns) is the shortest pulse a plane can make.
-constexpr uint32_t kOnOverheadCycles = 5;
+// x + 2 cycles, so 2 cycles (13 ns) is the shortest pulse a plane can make
+// (twopio_program.h; 5 cycles, 33 ns, until 2026-12-21). What the LED does
+// with a pulse that short is another matter: its dead time is 13 to 39 ns.
+constexpr uint32_t kOnOverheadCycles = 2;
 
 enum class WindowCheck : uint8_t { Ok, WindowTooLong, TotalTooLong };
 
@@ -71,8 +73,8 @@ inline WindowCheck check_trig_windows(const uint16_t w[kNumBanks]) {
     return check_windows(w);
 }
 
-// PIO delay word for a requested ON time. Below the 5-cycle overhead the
-// plane still lights for 5 cycles.
+// PIO delay word for a requested ON time. Below the 2-cycle overhead the
+// plane still lights for 2 cycles.
 inline uint32_t pio_delay(uint32_t on_cycles) {
     return (on_cycles > kOnOverheadCycles) ? (on_cycles - kOnOverheadCycles) : 0u;
 }

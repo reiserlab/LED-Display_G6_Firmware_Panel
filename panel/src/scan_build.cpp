@@ -9,7 +9,7 @@
 
 // Globals defined in this TU and declared extern in scan_build.h.
 uint32_t cycles_per_us  = 150;        // overwritten in setup1() from clock_get_hz()
-uint32_t scan_plane_data[PANEL_SIZE][SCAN_PLANES][2];
+uint32_t scan_plane_data[PANEL_SIZE][SCAN_PLANES];
 
 
 // Which pixel of the Pattern's matrix sits behind each schematic (row,
@@ -31,8 +31,7 @@ int precompute_scan_data(Pattern &pat, const Scan::Units &units) {
     if (!s_pixel_map_ready) {              // never, after setup1(): stay dark
         for (int r = 0; r < PANEL_SIZE; r++) {
             for (int p = 0; p < SCAN_PLANES; p++) {
-                scan_plane_data[r][p][0] = 0;
-                scan_plane_data[r][p][1] = 0;
+                scan_plane_data[r][p] = 0;
             }
         }
         return SCAN_PLANES;

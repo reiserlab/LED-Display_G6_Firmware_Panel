@@ -19,6 +19,7 @@
 // needs no per-pixel layout lookups or matrix accessor calls.
 
 #include <stdint.h>
+#include "scan_logic.h"
 
 namespace PlaneBuild {
 
@@ -61,11 +62,12 @@ inline void level_masks(const uint8_t *pix, const uint16_t offs[kSize], bool gra
     for (int c = 0; c < kSize; c++) eq[pix[offs[c]] & 0x0Fu] |= (1UL << c);
 }
 
-// One row of the counted scan: its 60 {column word, delay} pairs (round-major,
-// four banks per round; delay = the bank's unit pulse, as Scan::row_planes).
+// One row of the counted scan: its 60 plane words (round-major, four banks
+// per round; Scan::plane_word of the bank's columns and its unit pulse, as
+// Scan::row_planes).
 inline void counted_row_planes(const uint8_t *pix, const uint16_t offs[kSize], bool gray2,
                                const uint32_t bank_mask[4], const uint32_t bank_delay[4],
-                               uint32_t out[][2]) {
+                               uint32_t out[]) {
     uint32_t eq[kLevels];
     level_masks(pix, offs, gray2, eq);
     // Masks and delays in locals: `out` could alias them as far as the
@@ -75,11 +77,11 @@ inline void counted_row_planes(const uint8_t *pix, const uint16_t offs[kSize], b
     uint32_t acc = 0;
     for (int j = kRounds - 1; j >= 0; j--) {
         acc |= eq[j + 1];
-        uint32_t (*p)[2] = &out[j * 4];
-        p[0][0] = acc & m0;  p[0][1] = d0;
-        p[1][0] = acc & m1;  p[1][1] = d1;
-        p[2][0] = acc & m2;  p[2][1] = d2;
-        p[3][0] = acc & m3;  p[3][1] = d3;
+        uint32_t *p = &out[j * 4];
+        p[0] = Scan::plane_word(acc & m0, d0);
+        p[1] = Scan::plane_word(acc & m1, d1);
+        p[2] = Scan::plane_word(acc & m2, d2);
+        p[3] = Scan::plane_word(acc & m3, d3);
     }
 }
 

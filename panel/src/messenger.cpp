@@ -304,13 +304,13 @@ void diag_service_commands() {
         }
         // 'P': the scan data core 1 last built, to check which window table
         // a pattern uses without a trigger source: per plane, the PIO delay
-        // (cycles; lit time = delay + 5) and the OR of all rows' column words.
+        // (cycles; lit time = delay + 2) and the OR of all rows' column words.
         else if (c == 'P') {
             Serial.print("PLANES cyc_per_us="); Serial.print((unsigned long)cycles_per_us);
             for (int q = 0; q < SCAN_PLANES; q++) {
                 uint32_t wor = 0;
-                for (int r = 0; r < PANEL_SIZE; r++) wor |= scan_plane_data[r][q][0];
-                Serial.print(' '); Serial.print((unsigned long)scan_plane_data[0][q][1]);
+                for (int r = 0; r < PANEL_SIZE; r++) wor |= Scan::plane_columns(scan_plane_data[r][q]);
+                Serial.print(' '); Serial.print((unsigned long)Scan::plane_delay(scan_plane_data[0][q]));
                 Serial.print(':'); Serial.print((unsigned long)wor, HEX);
             }
             Serial.println();

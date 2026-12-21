@@ -30,7 +30,7 @@
 //   1. COMM_CHECK with canonical payload 0..199
 //   2. Gray_2 cross pattern (V1 Persistent 0x11), range 0 (full)
 //   3. Gray_16 gradient pattern (V1 Persistent 0x31), range 1 (1/2)
-//   4. Range sweep on Gray_16 Persistent (0..4, then 5: dark)
+//   4. Range sweep on Gray_16 Persistent (0..6, then 7: dark)
 //   4b. V1 Oneshot burst (500 frames at ~500 Hz)
 //   5. COMM_CHECK with one byte deliberately flipped (validation should fail)
 //   6. Truncated frame (length check should fail)
@@ -271,7 +271,7 @@ void loop() {
         Serial.print(range_sweep);
         Serial.print(" -> ");
         print_cipo("", rx);
-        range_sweep = (range_sweep + 1) % 7;   // 0 = full .. 5 = 1/32; 6 does not exist: dark
+        range_sweep = (range_sweep + 1) % 8;   // 0 = full .. 6 = 1/64; 7 does not exist: dark
     }
 
     // -- Step 4b: V1 ONESHOT burst (0x10 streamed at ~500 Hz for 1 second) --

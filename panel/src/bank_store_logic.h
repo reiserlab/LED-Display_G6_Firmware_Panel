@@ -222,8 +222,11 @@ inline void pack_reply(const State &s, uint8_t status, uint8_t *out) {
 // table's time (ns per row at level 15 and range 0; the range byte scales it
 // as it does the standard table). A bank with time 0 stays dark. The ROW a
 // trigger starts is longer than the sum of the four: Scan::row_cycles()
-// (scan_logic.h), at range 0 the sum + 0.2 us per lit bank + 0.7 us per dark
-// bank + 0.07 us. Example: 0 0 0 16000 makes an 18.37 us row. A panel with no Triggered table set uses the standard table
+// (scan_logic.h), at range 0 the sum + 0.3 us per lit bank + 0.5 us per dark
+// bank + 0.07 us, give or take 0.05 us per lit bank (each unit pulse is
+// rounded to a clock cycle; a host with a tight gap must do the arithmetic
+// of Scan::row_cycles()). Example: 0 0 0 16000 makes a 17.87 us row. A panel
+// with no Triggered table set uses the standard table
 // divided by 3 (kTrigDerivedScale), as before this table existed. Scan mode
 // 0 uses the tables the same way, with all columns lit in every window.
 //

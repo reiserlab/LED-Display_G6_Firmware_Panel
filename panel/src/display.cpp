@@ -607,7 +607,7 @@ bool Display::show_row(int r) {
     //
     // The row pin is LOW (LEDs enabled) for the row length of scan_logic.h:
     // the four windows of the table in use, scaled by the range, plus about
-    // 0.9 us. After the planes complete the row goes HIGH (= OFF); the panel
+    // 1.3 us. After the planes complete the row goes HIGH (= OFF); the panel
     // is dark between rows.
     //
     // Triggered: the canonical use is resonant-scanner line sync, one row

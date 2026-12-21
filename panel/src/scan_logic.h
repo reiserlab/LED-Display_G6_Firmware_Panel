@@ -20,28 +20,33 @@
 //     bank_store_logic.h. A bank with window 0 is dark.
 //   - Range: the last byte of every display command (the byte that was the
 //     duty cycle). Range r lights every pixel at 1 / 2^r of range 0:
-//         0 = full, 1 = 1/2, 2 = 1/4, 3 = 1/8, 4 = 1/16, 5 = 1/32
+//         0 = full, 1 = 1/2, 2 = 1/4, 3 = 1/8, 4 = 1/16, 5 = 1/32, 6 = 1/64
 //     Any other value is DARK (never brighter than asked). The range changes
 //     the unit pulse width, not the counts, so the 15 gray steps stay exact
 //     inside every range. Each LED type loses a fixed time at the start of a
 //     pulse (its dead time), so the unit pulse of range r is
 //         on = dead + (window / 15 - dead) / 2^r,   nearest clock cycle,
-//     never below the 5 cycles (33 ns) the column program needs. One table
+//     never below the 2 cycles (13 ns) the column program needs. One table
 //     of four dead times serves all ranges (bench report, 5j and 5k: within
 //     5 % per type down to 1/8; at 1/16 one clock cycle is up to 10 % of a
 //     type's light). With short windows (a Triggered table) the unit is close
 //     to the dead time and the higher ranges get coarse: two ranges can give
 //     the same pulse.
-//     Range 5 is the last step and is NOT held to the 5 % (owner, 2026-12-20:
-//     "non-linear is OK"): the lit part of its pulses is 14 to 34 ns on the
-//     v0.5 table, 2 to 5 clock cycles, so a type can be 12 % off by the
-//     rounding alone, and the type with the shortest unit is on the 5-cycle
-//     floor (v0.5 orange-red). A range 6 would not halve again: that type
-//     cannot get shorter. Not measured.
+//     Ranges 5 and 6 are the last steps and are NOT held to the 5 % (owner,
+//     2026-12-20: "non-linear is OK"). On the v0.5 table the lit part of a
+//     pulse (pulse - dead time) is 14 to 34 ns at range 5 and 8 to 14 ns at
+//     range 6: one or two clock cycles, so the rounding alone puts a type up
+//     to 12 % (range 5) or 18 % (range 6) off. Neither is measured, and
+//     whether an LED emits in proportion at 8 ns past its dead time is not
+//     known. A range 7 is not offered: violet and blue would have a quarter
+//     of a cycle past their dead times.
+//     (Until 2026-12-21 the shortest pulse was 5 cycles, 33 ns. Ranges 0 to 5
+//     of the two standard tables have the same pulses as before; short
+//     Triggered tables get shorter pulses in their high ranges.)
 //   - Scan mode: 1 = one LED type per column (four-color panels): each bank
 //     plane lights its own columns. 0 = one LED type on the whole panel:
 //     every bank plane lights all 20 columns, so an LED is lit for the sum
-//     of the four windows. Its four pulses of a round are 2 cycles (13 ns)
+//     of the four windows. Its four pulses of a round are 3 cycles (20 ns)
 //     apart, so they act as one longer pulse per round: NOT measured, and
 //     the dead-time rule of the ranges is only approximate there.
 //
@@ -50,12 +55,14 @@
 // the controller's frame rate; Triggered: trigger rate / 20). The counts are
 // exact, so the light is proportional to each of them.
 //
-// ROW LENGTH: row_cycles() = 15 x (sum over the banks of: unit ON cycles + 2
-// for a lit bank, 7 for a bank with window 0) + 10 cycles. With four lit
-// banks that is the windows + 0.87 us, give or take the rounding of each unit
+// ROW LENGTH: row_cycles() = 15 x (sum over the banks of: unit ON cycles + 3
+// for a lit bank, 5 for a bank with window 0) + 10 cycles. With four lit
+// banks that is the windows + 1.27 us, give or take the rounding of each unit
 // to a cycle (0.2 us at most); every dark bank adds 0.5 us. The window
 // tables the panel accepts (Bank::check_windows: 48 us in all) give rows of
-// 49.97 us at most, inside the 50 us row slot of the 1 kHz scan (kMaxRowNs).
+// 49.77 us at most, inside the 50 us row slot of the 1 kHz scan (kMaxRowNs).
+// (Until 2026-12-21 the column program took one cycle less per lit plane and
+// two more per dark one: rows with four lit banks were 0.4 us shorter.)
 // A row over that is DARK; no accepted table makes one (host test). A frame
 // whose 20 rows, with the arm and poll between them, take more than 1 ms
 // lengthens the Persistent scan period by the difference. For Triggered the
@@ -76,7 +83,7 @@ constexpr int kSize = 20;                                // rows (and columns) o
 constexpr uint32_t kAllColumns = 0xFFFFFu;
 
 // Ranges 0..kNumRanges-1; range r is 1 / 2^r of range 0.
-constexpr uint8_t kNumRanges = 6;
+constexpr uint8_t kNumRanges = 7;
 inline bool range_valid(uint8_t range) { return range < kNumRanges; }
 
 // Dead time per LED type, ns (violet, blue, yellow, orange-red on v0.5; 10-10
@@ -90,10 +97,21 @@ constexpr uint16_t kDeadNs[Bank::kNumBanks] = {DEAD_NS};
 // 20 rows). Every table Bank::check_windows() accepts stays inside it.
 constexpr uint32_t kMaxRowNs = 50000;
 
-// Fixed cycles of the column program per plane, on top of its delay word, and
-// the margin the row is held past its columns (display_scan_twopio.cpp).
-constexpr uint32_t kPlaneOverheadCycles = 7;
+// Fixed cycles of the column program per plane, on top of its delay, and
+// the margin the row is held past its columns (twopio_program.h,
+// display_scan_twopio.cpp).
+constexpr uint32_t kPlaneOverheadCycles = 5;
 constexpr uint32_t kRowMarginCycles     = 10;
+
+// The word the column program takes per plane: the delay in bits 0 to 11,
+// the 20-bit column pattern above it.
+constexpr unsigned kPlaneDelayBits = 12;
+constexpr uint32_t kMaxPlaneDelay  = (1u << kPlaneDelayBits) - 1;
+inline uint32_t plane_word(uint32_t columns, uint32_t delay) {
+    return (columns << kPlaneDelayBits) | (delay & kMaxPlaneDelay);
+}
+inline uint32_t plane_columns(uint32_t word) { return word >> kPlaneDelayBits; }
+inline uint32_t plane_delay(uint32_t word)   { return word & kMaxPlaneDelay; }
 
 // ON time of a bank's unit pulse in clock cycles, for its window (ns per row
 // at level 15, range 0), its dead time and a valid range. Window 0 stays 0
@@ -124,10 +142,10 @@ inline bool lit_in_round(int pulses, int round) { return round < pulses; }
 // The four unit pulses, as the column program takes them.
 struct Units {
     uint32_t mask[Bank::kNumBanks];    // the columns the bank's plane lights, 0 if the bank is dark
-    uint32_t delay[Bank::kNumBanks];   // PIO delay word: ON cycles - 5
+    uint32_t delay[Bank::kNumBanks];   // PIO delay: ON cycles - 2
 };
 
-// Clock cycles one row takes: 15 rounds of four bank planes, each delay + 7
+// Clock cycles one row takes: 15 rounds of four bank planes, each delay + 5
 // cycles, plus the row's hold margin. This is the sum twopio_precompute()
 // makes from the plane table.
 inline uint32_t row_cycles(const Units &u) {
@@ -154,6 +172,7 @@ inline Units units_for(const uint16_t window_ns[Bank::kNumBanks],
         uint32_t on = unit_on_cycles(window_ns[k], dead_ns[k], range, cycles_per_us);
         u.mask[k]  = on ? (per_bank ? Bank::kBankMask[k] : kAllColumns) : 0u;
         u.delay[k] = Bank::pio_delay(on);
+        if (u.delay[k] > kMaxPlaneDelay) return Units{};   // does not fit the plane word
     }
     if (!row_fits(u, cycles_per_us)) return Units{};
     return u;
@@ -168,14 +187,12 @@ inline void add_pixel(uint32_t round_words[kRounds], int sch_col, int pulses) {
     }
 }
 
-// One row's kPlanes {column word, delay} pairs from its per-round words.
+// One row's kPlanes plane words from its per-round words.
 inline void row_planes(const uint32_t round_words[kRounds], const Units &u,
-                       uint32_t out[][2]) {
+                       uint32_t out[]) {
     for (int j = 0; j < kRounds; j++) {
         for (int k = 0; k < Bank::kNumBanks; k++) {
-            int p = plane_index(j, k);
-            out[p][0] = round_words[j] & u.mask[k];
-            out[p][1] = u.delay[k];
+            out[plane_index(j, k)] = plane_word(round_words[j] & u.mask[k], u.delay[k]);
         }
     }
 }

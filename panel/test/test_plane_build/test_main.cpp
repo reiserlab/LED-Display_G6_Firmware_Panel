@@ -89,7 +89,7 @@ static void fill(Fill f) {
 
 // --- reference builder: per pixel (scan_logic.h) --------------------------------
 
-static void ref_counted(bool gray2, const Scan::Units &u, uint32_t out[kSize][Scan::kPlanes][2]) {
+static void ref_counted(bool gray2, const Scan::Units &u, uint32_t out[kSize][Scan::kPlanes]) {
   static uint32_t words[kSize][Scan::kRounds];
   memset(words, 0, sizeof words);
   for (int lr = 0; lr < kSize; lr++) {
@@ -104,7 +104,7 @@ static void ref_counted(bool gray2, const Scan::Units &u, uint32_t out[kSize][Sc
 
 static PixelMap map;
 
-static void fast_counted(bool gray2, const Scan::Units &u, uint32_t out[kSize][Scan::kPlanes][2]) {
+static void fast_counted(bool gray2, const Scan::Units &u, uint32_t out[kSize][Scan::kPlanes]) {
   for (int r = 0; r < kSize; r++)
     counted_row_planes(pix, map.offs[r], gray2, u.mask, u.delay, out[r]);
 }
@@ -144,14 +144,14 @@ void test_level_masks_partition_the_row() {
 static const uint16_t kDead[4] = {39, 25, 26, 13};
 
 static void check_counted(bool gray2, const uint16_t table[4], bool per_bank, uint8_t range) {
-  static uint32_t a[kSize][Scan::kPlanes][2];
-  static uint32_t b[kSize][Scan::kPlanes][2];
+  static uint32_t a[kSize][Scan::kPlanes];
+  static uint32_t b[kSize][Scan::kPlanes];
   Scan::Units u = Scan::units_for(table, kDead, per_bank, range, 150);
   memset(a, 0xA5, sizeof a);
   memset(b, 0x5A, sizeof b);
   ref_counted(gray2, u, a);
   fast_counted(gray2, u, b);
-  TEST_ASSERT_EQUAL_UINT32_ARRAY(&a[0][0][0], &b[0][0][0], kSize * Scan::kPlanes * 2);
+  TEST_ASSERT_EQUAL_UINT32_ARRAY(&a[0][0], &b[0][0], kSize * Scan::kPlanes);
 }
 
 static const Fill kFills[] = {kRandom, kAllOff, kAllFull, kLevelByColumn, kSparse, kHighBits};
@@ -166,7 +166,7 @@ void test_counted_scan_matches_the_reference_builder() {
     for (Fill f : kFills) {
       for (int n = 0; n < 8; n++) {
         fill(f);
-        uint8_t range = (uint8_t)(n % 7);            // 6 = a range that does not exist: dark
+        uint8_t range = (uint8_t)(n % 8);            // 7 = a range that does not exist: dark
         check_counted(false, t, true, range);
         check_counted(true, t, true, range);
         check_counted(false, t, false, range);       // scan mode 0: all columns in every plane

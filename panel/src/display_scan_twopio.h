@@ -13,8 +13,8 @@
 //     trigger. The col SM stalling after each row's planes is the
 //     alignment barrier; a single whole-frame DMA start would let the col SM
 //     race ahead into the next row's pattern.
-//   - columns DMA directly from scan_plane_data[r] (its [4][2] layout is
-//     already contiguous {col_word, pio_delay} pairs) — no flatten array.
+//   - columns DMA directly from scan_plane_data[r] (one word per plane,
+//     Scan::plane_word(): column pattern and PIO delay) — no flatten array.
 //   - NO multicore_lockout / noInterrupts / DWT / GP43 probe (those existed
 //     only for the donor's jitter measurement; locking out core 0 would
 //     freeze production SPI ingest).

@@ -2,11 +2,12 @@
 #define SCAN_BUILD_H
 // Scan data for the PIO column scanner: the counted scan (scan_logic.h).
 //
-// Builds `scan_plane_data[row][plane][{col_word, pio_delay}]` from a Pattern's
+// Builds `scan_plane_data[row][plane]` (one word per plane) from a Pattern's
 // 20x20 layout-indexed pixel matrix: 15 rounds of four unit pulses (60 planes
 // per row); a pixel at gray level g is lit in g rounds, a lit Gray_2 pixel in
-// all 15. Each row's planes are one contiguous run of {col_word, delay}
-// pairs, DMA'd straight to the column state machine.
+// all 15. Each row's planes are one contiguous run of plane words
+// (Scan::plane_word: the delay in bits 0 to 11, the column pattern above),
+// DMA'd straight to the column state machine.
 
 #include <Arduino.h>
 #include "constants.h"
@@ -20,10 +21,10 @@ extern uint32_t cycles_per_us;
 // Planes per row, always (scan_logic.h).
 constexpr int SCAN_PLANES = Scan::kPlanes;
 
-// [schematic_row][plane][{pio_col_word, pio_delay}].
-// pio_col_word: 20-bit mask, 1 = col HIGH = ON under normal polarity.
-// pio_delay:    PIO delay count for jmp x--, 6 loop (lit cycles minus 5).
-extern uint32_t scan_plane_data[PANEL_SIZE][SCAN_PLANES][2];
+// [schematic_row][plane], each a Scan::plane_word:
+// columns: 20-bit mask, 1 = col HIGH = ON under normal polarity.
+// delay:   count of the column program's loop (lit cycles minus 2).
+extern uint32_t scan_plane_data[PANEL_SIZE][SCAN_PLANES];
 
 // Make the pixel map of the row builder (plane_build.h). Call once from
 // setup1(), after init_index_maps(); until then every frame is dark.
