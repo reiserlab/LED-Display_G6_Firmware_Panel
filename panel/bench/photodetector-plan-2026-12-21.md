@@ -65,14 +65,19 @@ samples a channel and re-arms about 130 times a second, about 30 MHz with the BN
   conditions can be compared only if both saw the same rows. As the 10-10 session runs it (agreed
   11:15): the AD3 output holds a steady level; when the scope reports armed, the script makes exactly
   one edge, takes the record, and returns the line (about 50 to 150 a second, timed by software). So
-  edges sent = records got by construction, and with 2000 records every row is in the set exactly
-  100 times. Both counts are still logged; a difference voids the condition. Record: 125 MS/s, 8192
+  edges sent = records got by construction, and with 2000 records every row is in the set 100
+  times if the panel takes every edge (it did not: see below). Both counts are still logged; a difference voids the condition. Record: 125 MS/s, 8192
   samples (65.5 µs), the edge 250 samples (2 µs) in. The meta names the level the line rests at
   (`idle_level`) and says if the return edge can fall inside a record. Fallback if the panel needs
   regular edges: free-running 2 kHz with 2000 records taken at random (areas then carry about 5 %
-  of sampling noise). **The scope cannot tell whether the panel took an edge** (it does not see one
-  during a rebuild). The analysis follows the place of the 20-row profile through the set; if it
-  moves by more than half a row the condition is void and is taken again.
+  of sampling noise). **The scope cannot tell whether the panel took an edge.** In the first real record
+  (A3, 11:17) 29 of 2000 edges lit no row and the same row was due again. The analysis therefore
+  finds the row of every record from the repeating 20-row pattern, counts the edges that lit no
+  row (or moved the panel on by two), and takes the area as the mean over the 20 rows of each
+  row's own mean, so every row has the same weight however often it was seen. Where the row that
+  was due is dark or dim, the record of a miss is known only to a few records, and a miss at the
+  last record of a dark stretch is not seen at all: the count is a lower bound by that much. A set
+  with fewer than 5 looks at a row (under about 100 records) gives the pulses but no area per row.
 - **Timing (part C): several consecutive lines in one record.** The trigger runs free at the rate
   of the step. 25 MS/s, 32,768 samples (1.31 ms: 10 lines at 8 kHz, 41 at 32 kHz), the trigger
   point 250 samples (10 µs) in, the scope triggered on the trigger line, not on the light, dark
@@ -216,6 +221,14 @@ the notes folder `panel-dim-test-images/`:
   compares it with counts x scale + offset and rejects the file if they differ by more than two
   counts or if a value is not a number
 
+As the files of run 1 (2026-12-21 11:18) were written, and what the analysis accepts: `table` as a
+name (`std`, `half`, `derived`, `TB`) with `windows` as the four numbers; `level` holding the scope's
+trigger level (the gray level is then taken from `gray_level` if given, else from `_L<n>_` in the
+label, else from `pd_index.jsonl`); `levels: null`; `trigger_line_recorded: false` with
+`first_falling_sample`, `first_rising_sample`, `period_samples` (timing) or the edge at the trigger
+point (shape); `records_random: true` for shape records not taken one edge at a time. For the next
+run: `gray_level` for the level and another key for the scope's trigger level.
+
 Write each file under another name and rename it when it is complete, so a half-written file is
 never read.
 
@@ -225,5 +238,33 @@ acquisition script. The panel session computes every number from the raw records
 records with planted faults (a late row, a skipped line, a cut or missing last pulse in one row
 and in every row, a row cut to another level's length, a declared level that never shows, light
 while the trigger is held, a glitch on the trigger line, a wrong scale, a lost record); it says
-nothing about the panel. Keep the words of
+nothing about the panel. Since run 1 it also holds sets in the format of that run (trigger line not
+recorded, records cut short, the rising-edge trigger place, lines that light one LED row only, a
+detector as slow as the PDA100A2, edges that light no row). Keep the words of
 `frame` in the meta to the type names (violet, blue, yellow, orange-red; none named = all four).
+
+## Run 1 (2026-12-21, 11:18 to 11:33): what it showed about the method, and what to change
+
+Results: `dim-scan-2026-12-20.md` section 5w; numbers in `pd-results-2026-12-21/`.
+
+1. **The trigger line was not on the scope** (the scope was started by the generator; channel 1 was
+   open). Every edge time is a computed one. Next run: the trigger line on scope channel 1 for
+   every record, as this plan says, at least for C1, C4 and one shape set.
+2. **Half of the timing records are cut short.** The capture loop arms the scope, then stops the
+   generator of the record before; the scope starts on the old train, which stops within the
+   record. Seen as: no light after the first fifth of the record, never two in a row, finished
+   1.7 to 1.8 ms sooner on the host clock. The analysis leaves these records out and says so.
+   Next run: stop the generator and wait before the scope is armed.
+3. **Rising edge (C4):** with the scope's condition on "rise" its trigger sits at the start of a
+   generator period, not in the middle, so the computed edge places were half a period off. The
+   analysis moves them when the light says so, and says so.
+4. **The first edge after a pause lit no row in 1.6 % of the single-edge records** (and in four
+   timing records); in the second run (12:07, detector at 0 dB, records 10.4 ms apart instead of
+   11.6 ms) in 11.6 %. So the rate follows the timing of the edges. With the trigger line recorded the next run shows whose edges these are. To
+   check the likely cause (the 1 ms wait in `Display::update()`): the same shape set with the
+   trigger line free-running at 2 kHz between the records.
+5. **The detector** (PDA100A2 at the gain used, 0.26 us rise and fall) shows the pulses of range 0
+   and 1 and of the half and derived tables; at ranges 4 to 6 only the area. A lower gain step is
+   faster: worth one shape set at range 4 if the light allows. Note the gain switch as read.
+6. **Not taken and still wanted:** level 1 at ranges 5 and 6; C7 (ranges 2 and 4 in Triggered);
+   Gated.
