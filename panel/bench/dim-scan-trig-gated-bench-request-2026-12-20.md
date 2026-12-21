@@ -50,7 +50,7 @@ Dim unit tables, for `0x35` / `0x37`, and the Triggered table that gives the sam
 | TA | 173 207 327 227 | 2600 3100 4900 3400 | 14.9 us | about 0.29 (computed from the dead times) |
 | TB | 133 153 233 160 | 2000 2300 3500 2400 | 11.1 us | about 0.20 (computed) |
 | TD | 73 67 93 60 | 1100 1000 1400 900 | 5.3 us | N / 15.3 (measured) |
-| T33 | 33 33 33 33 | 500 500 500 500 | 2.9 us | about N / 350 (measured, color shifted) |
+| T33 | 33 33 33 33 | 500 500 500 500 | 2.9 us | about N / 71 (measured, color shifted; about N / 350 is its One-shot 200 Hz value) |
 | (none set) | 173 220 360 253 | derived: 2567 3300 5367 3767 | 16.0 us | not measured |
 
 TA and TB are new (the dead-time formula of report 5j at f = 0.290 and 0.198); their light and color
@@ -65,7 +65,7 @@ goes back to "derived" by a power cycle (an erase is allowed only where page 1 s
 | Step | What | Expect |
 |---|---|---|
 | R1 | `0x31` standard table, duty 255, level 15 (N) | as on the fast image, within 1 % |
-| R2 | `0x35` with dim unit tables TF, TA, TB, TD, T33 and 173 220 360 253, level 15, duty 255 | TF 0.99 to 1.00 N; TD N / 15.3; T33 about N / 350; TA about 0.29 N, TB about 0.20 N (within 5 %) |
+| R2 | `0x35` with dim unit tables TF, TA, TB, TD, T33 and 173 220 360 253, level 15, duty 255 | TF 0.99 to 1.00 N; TD N / 15.3; T33 about N / 71; TA about 0.29 N, TB about 0.20 N (within 5 %) |
 | R3 | `0x35` TA and TB, one LED type at a time (other three widths 0), against the same type on `0x31` | the four types equal within 5 % for each table |
 | R4 | `0x35` TA at levels 8, 4, 2, 1 | level / 15 of R2, within 2 % |
 | R5 | counters of all 20 panels before and after the whole request | unchanged |
