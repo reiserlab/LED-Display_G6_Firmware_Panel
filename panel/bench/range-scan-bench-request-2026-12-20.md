@@ -47,11 +47,11 @@ only (3655 counts at level 15: range 4, level 1 would be about 15 counts). Panel
 references from `tg-priority_20261220_run1`: B15 = N = 0.925402 (`0x31`, BCM), C15 = 0.99170 N (`0x35`,
 table 7700 9900 16100 11300, the counted scan at the pulse widths of range 0). If the sensor has been
 touched since, read both again before the flash, plus `0x35` level 1 (C1). Panel 3 then has no BCM scan
-any more; panels 1, 2, 4 to 7, 9, 10 keep it.
+any more; the other v0.5 panels keep it.
 
 | Step | What | Expect |
 |---|---|---|
-| RG0 | Flash panel 3 to the v0.5 image. It runs tg (no flashing fix), so this flash can fail on a bar page: recover with one all-off and program again. Verify. Then 5 times from itself, 15 s apart. | MATCH; the 5 from the new image on the first attempt |
+| RG0 | Flash panel 3 (on tg2) to the v0.5 image, verify. Then 5 times from itself, 15 s apart. If a page fails, please record the page number: this image has only the scan-core indicator path, as tg2. | MATCH each time, first attempt |
 | RG1 | `0x06` pages 0 to 2 | mode 1, table 7700 9900 16100 11300, flag bit 6 clear, Triggered table as before |
 | RG2 | Persistent `0x31`, level 15, range 0, 1, 2, 3, 4 | C15 x 1, 1/2, 1/4, 1/8, 1/16: within 5 % down to range 3, 10 % at range 4. Range 0 = C15 within 1 %, about 0.99 of B15. Please report the four LED channels as well as VIS: the ranges should keep the color. |
 | RG3 | Persistent `0x31`, ranges 0, 2, 4: levels 15, 8, 4, 2, 1 | level / 15 of that range's level 15, within 2 % (reading 1 to 2 % high towards level 1, as before) |
