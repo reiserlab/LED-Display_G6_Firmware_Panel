@@ -1,5 +1,12 @@
 # Bench request: the `latch` image on arena panel 3 (2026-12-21)
 
+> **PARKED 2026-12-21 (Michael): no further runs.** Known issue 42 of the panel repository; the fix
+> waits for LAB-237. Steps 1 to 4 and step 5 up to 10.670 ms were run on panel 3 before the cancel
+> reached the bench (records `pd_20261221_latch/`; result in `dim-scan-2026-12-20.md` 5x: flag on,
+> no edge lost). Panel 3 runs the `latch` image until it is flashed again. The firmware for this
+> image is commit dbc9cb2 on the local branch `mreiser/panel-trig-latch`, not on
+> `mreiser/panel-dim-linear`.
+
 For the 10-10 session. The flash needs Michael's OK in your window; this note is not that OK.
 
 ## What changed against `floor2`

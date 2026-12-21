@@ -46,10 +46,6 @@ struct ScanConfig {
     // Trigger edge of a Triggered frame: false = falling (HIGH -> LOW), the
     // default; true = rising. Set with the Triggered table (0x07 flags).
     bool     trig_rising = false;
-    // Late flag of a Triggered frame (0x07 flags, kTrigLate): an edge that
-    // came between two waits of the scan core gives a late row instead of
-    // none (eint_edge_logic.h). For slow triggers only; off by default.
-    bool     trig_late = false;
 };
 
 // The Triggered windows the scan uses for `s`: its table, or the derived one.
@@ -64,9 +60,6 @@ inline void scan_trig_windows(const ScanConfig &s, uint16_t out[Bank::kNumBanks]
 // The trigger edge the scan uses for `s`: rising only with a table set (the
 // derived table always goes with the falling edge).
 inline bool scan_trig_rising(const ScanConfig &s) { return s.trig_set && s.trig_rising; }
-
-// The late flag the scan uses for `s`: only with a table set, as the edge.
-inline bool scan_trig_late(const ScanConfig &s) { return s.trig_set && s.trig_late; }
 
 // True if `a` and `b` give the same plane data for every frame: same scan
 // mode, standard table and Triggered windows. The trigger edge is not plane

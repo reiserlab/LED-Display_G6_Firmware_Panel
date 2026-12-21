@@ -127,8 +127,7 @@ void trig_of(const ScanConfig &s, uint16_t out[Bank::kNumBanks]) { scan_trig_win
 
 // The trigger flags the scan uses for `s`, as page 1 reports them.
 uint8_t trig_flags_active(const ScanConfig &s) {
-  return (uint8_t)((scan_trig_rising(s) ? BankStore::kTrigRising : 0)
-                   | (scan_trig_late(s) ? BankStore::kTrigLate : 0));
+  return scan_trig_rising(s) ? BankStore::kTrigRising : 0;
 }
 
 bool apply(const ScanConfig &s) { return scan_config_request(s) == ScanConfigResult::Ok; }
@@ -148,7 +147,6 @@ void boot_load() {
   if (trig_slot_.valid && unpack_trig_record(trig_slot_.rec, kRecordLen, cfg.trig_ns, trig_flags)) {
     cfg.trig_set    = true;
     cfg.trig_rising = (trig_flags & kTrigRising) != 0;
-    cfg.trig_late   = (trig_flags & kTrigLate) != 0;
   }
   apply(cfg);
 }
@@ -177,7 +175,6 @@ bool handle_set_trig(const uint8_t *payload) {
   ScanConfig cfg = scan_config_requested();   // keeps mode and standard table
   cfg.trig_set    = (action != kActionErase);
   cfg.trig_rising = (flags & kTrigRising) != 0;
-  cfg.trig_late   = (flags & kTrigLate) != 0;
   for (int k = 0; k < Bank::kNumBanks; k++) cfg.trig_ns[k] = w[k];
   if (!apply(cfg)) return false;
   if (action != kActionApply) {

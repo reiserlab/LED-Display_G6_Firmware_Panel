@@ -267,19 +267,8 @@ inline void pack_reply(const State &s, uint8_t status, uint8_t *out) {
 //                          table (standard / 3) and the falling edge now
 //                          (bytes 1..9 are ignored)
 //     [1]     flags    bit 0 trigger edge: 0 = falling, 1 = rising
-//                      (kTrigRising).
-//                      bit 1 late rows (kTrigLate), for a trigger with edges
-//                      more than 1 ms apart: the scan core leaves its edge
-//                      wait for some tens of microseconds every millisecond;
-//                      0 = an edge in that time gives no row (it is counted),
-//                      1 = it gives a row that starts late by up to that time
-//                      (at most 0.5 ms). Leave it 0 for a line clock: after
-//                      a pause in the clock the first row could start late,
-//                      outside the turnaround gap (eint_edge_logic.h).
-//                      For the session only: action 1 (store) with this bit
-//                      set is rejected, and it is never in a stored record.
-//                      Bits 2..7 reserved, 0: a payload with one of them set
-//                      is rejected.
+//                      (kTrigRising). Bits 1..7 reserved, 0: a payload with
+//                      one of them set is rejected.
 //     [2..9]  window   4 x uint16 little-endian, ns per row at level 15,
 //                      range 0. Limits as
 //                      for the standard table (one at most 45000, the four
@@ -338,12 +327,10 @@ inline void pack_reply(const State &s, uint8_t status, uint8_t *out) {
 //                bytes: the active scan mode, the active standard windows
 //                (8 bytes), one byte of Triggered state (bit 0: a table is
 //                set, 0 = derived; bits 1..7: the active trigger flags
-//                shifted left by one, so bit 1 = rising edge, bit 2 = late
-//                rows), and the active Triggered windows (8 bytes), all as
-//                pages 0 and 1 report them. With the falling edge and no
-//                late rows this byte is 0 or 1, as it was before the edge
-//                could be set; with a table set it is 3 for the rising edge,
-//                5 for late rows, 7 for both. A quick way to compare panels
+//                shifted left by one, so bit 1 = rising edge), and the
+//                active Triggered windows (8 bytes), all as pages 0 and 1
+//                report them. With the falling edge this byte is 0 or 1, as
+//                it was before the edge could be set. A quick way to compare panels
 //                and to log a configuration; a 16-bit value can collide, so
 //                read pages 0 and 1 where the exact tables matter.
 //
@@ -398,16 +385,11 @@ constexpr uint8_t kCmdSetInfo = 0x08;
 // Trigger flags: byte [1] of SET_TRIG_WINDOWS, bytes [2] and [11] of the
 // page 1 reply, byte [3] of the stored record.
 constexpr uint8_t kTrigRising    = 1u << 0;   // Triggered row on the rising edge
-constexpr uint8_t kTrigLate      = 1u << 1;   // an edge between two waits gives a late row
-constexpr uint8_t kTrigFlagsMask = kTrigRising | kTrigLate;
-// The flags a stored record may hold. The late flag is for the session only
-// (action 0): a stored late flag would follow the panel into a line-clock
-// experiment, and firmware from before it could not read the record.
-constexpr uint8_t kTrigStoredMask = kTrigRising;
+constexpr uint8_t kTrigFlagsMask = kTrigRising;
 
 // Parse a SET_TRIG_WINDOWS payload. False if the check byte is wrong, the
-// action is unknown or, for actions 0 and 1, a reserved flag bit is set, the
-// late flag is to be stored (action 1) or the table breaks the limits. `w` and `flags` are untouched for erase and
+// action is unknown or, for actions 0 and 1, a reserved flag bit is set or
+// the table breaks the limits. `w` and `flags` are untouched for erase and
 // on false.
 inline bool parse_set_trig(const uint8_t *payload, uint8_t &action, uint16_t w[Bank::kNumBanks],
                            uint8_t &flags) {
@@ -416,7 +398,6 @@ inline bool parse_set_trig(const uint8_t *payload, uint8_t &action, uint16_t w[B
   if (action == kActionErase) return true;
   if (action != kActionApply && action != kActionStore) return false;
   if (payload[1] & ~kTrigFlagsMask) return false;
-  if (action == kActionStore && (payload[1] & ~kTrigStoredMask)) return false;
   uint16_t t[Bank::kNumBanks];
   for (int k = 0; k < Bank::kNumBanks; k++) t[k] = get16(payload + 2 + 2 * k);
   if (Bank::check_trig_windows(t) != Bank::WindowCheck::Ok) return false;
@@ -452,7 +433,7 @@ inline bool unpack_trig_record(const uint8_t *in, size_t len, uint16_t w[Bank::k
   if (in[2] != kTrigRecordVersion && in[2] != kTrigRecordVersionV1) return false;
   if (get16(in + 14) != crc16(in, 14)) return false;
   uint8_t f = (in[2] == kTrigRecordVersionV1) ? 0 : in[3];
-  if (f & ~kTrigStoredMask) return false;
+  if (f & ~kTrigFlagsMask) return false;
   uint16_t t[Bank::kNumBanks];
   for (int k = 0; k < Bank::kNumBanks; k++) t[k] = get16(in + 4 + 2 * k);
   if (Bank::check_trig_windows(t) != Bank::WindowCheck::Ok) return false;

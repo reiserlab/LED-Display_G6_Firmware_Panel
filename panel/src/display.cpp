@@ -29,41 +29,13 @@ static inline bool eint_high() {
 // window the display may light, so falling is the default.
 
 
-// EINT's latched edge events (IO_BANK0 INTR, the raw register): the hardware
-// sets the bit on the transition, with no interrupt enabled for the pin, and
-// keeps it until a 1 is written to it (the same latch panel_spi_custom.cpp
-// reads for chip select). Reading it costs a bus read, about as the level.
-static inline uint32_t eint_edge_bit(bool rising) {
-    return (uint32_t)(rising ? GPIO_IRQ_EDGE_RISE : GPIO_IRQ_EDGE_FALL) << (4u * (EINT_PIN % 8));
-}
-static inline bool eint_edge_latched(bool rising) {
-    return (io_bank0_hw->intr[EINT_PIN / 8] & eint_edge_bit(rising)) != 0;
-}
-static inline void eint_edge_clear(bool rising) {
-    io_bank0_hw->intr[EINT_PIN / 8] = eint_edge_bit(rising);   // write 1 to clear; other bits untouched
-}
-
-// With the late flag set, an edge found in the latch when the wait is entered
-// is taken only if the wait before ran out and was left at most this long ago
-// (eint_edge_logic.h). Longer than a pass with a frame build (about 150 us),
-// well under the 1 ms spacing below which the wait never runs out.
-static constexpr uint32_t TRIG_LATE_MAX_US = 500;
-// Two polls of the latch are well under 1 us apart. A poll that comes later
-// than this after the one before it means the core was held (a flash write
-// parks it for milliseconds): an edge it finds is not shown. Above the few
-// microseconds by which a row can start late today (code fetched from flash).
-static constexpr uint32_t TRIG_POLL_GAP_MAX_US = 10;
-
-// Wait for an EINT trigger edge (falling: HIGH->LOW; rising: LOW->HIGH) with
-// a wall-clock time limit: the loop is EintEdge::wait() (eint_edge_logic.h,
-// host-tested). The 64-bit `time_us_64()` read is ~50 ns; well below the
-// 125 us min-edge-period at the spec's 8 kHz target.
-static EintEdge::Got wait_eint_edge(EintEdge::Wait &w, uint32_t timeout_us, bool rising, bool late_ok) {
-    return EintEdge::wait(w,
-                          [rising] { return eint_edge_latched(rising); },
-                          [rising] { eint_edge_clear(rising); },
-                          [] { return time_us_64(); }, timeout_us,
-                          late_ok, TRIG_LATE_MAX_US, TRIG_POLL_GAP_MAX_US);
+// Tight-poll wait for an EINT trigger edge (falling: HIGH->LOW; rising:
+// LOW->HIGH) with a wall-clock timeout: the loop is EintEdge::wait()
+// (eint_edge_logic.h, host-tested). The 64-bit `time_us_64()` read is ~50 ns;
+// well below the 125 µs min-edge-period at the spec's 8 kHz target.
+static bool wait_eint_edge(uint32_t timeout_us, bool rising) {
+    return EintEdge::wait([] { return eint_high(); },
+                          [] { return time_us_64(); }, timeout_us, rising);
 }
 
 // ---- Scan timing instrumentation + target-period enforcement ----
@@ -264,13 +236,6 @@ void Display::initialize() {
 }
 
 
-void Display::trig_restart() {
-    trig_wait_.restart();
-    eint_edge_clear(false);
-    eint_edge_clear(true);
-}
-
-
 void Display::update() {
     // LAB-286: a scan-mode / window-table change from core 0 takes effect
     // before the next frame. Rebuild whatever is showing now (pattern or
@@ -280,12 +245,7 @@ void Display::update() {
     ScanConfig next;
     if (scan_config_poll(next)) {
         bool same = scan_same_planes(scan_cfg_, next);
-        bool trig_changed = scan_trig_rising(scan_cfg_) != scan_trig_rising(next)
-                         || scan_trig_late(scan_cfg_) != scan_trig_late(next);
         scan_cfg_ = next;
-        // Another trigger edge, or another rule for a late edge: what the
-        // latch holds came under the old setting and is not a late edge.
-        if (trig_changed) trig_restart();
         if (!same && have_pattern_ && pat_.mode() != DisplayMode::Static) {
             rebuild_scan_data();
         }
@@ -389,10 +349,7 @@ void Display::update() {
         // pattern starts at row 0. Drain-to-latest above already drops
         // intermediate patterns.
         if (pat_.mode() == DisplayMode::Triggered) {
-            if (!triggered_active_) {
-                triggered_next_row_ = 0;
-                trig_restart();
-            }
+            if (!triggered_active_) triggered_next_row_ = 0;
             triggered_active_ = true;
         } else {
             triggered_active_   = false;
@@ -452,13 +409,8 @@ void Display::update() {
             // ~15 ms here would leave a stale frame as the first one shown
             // when the scanner restarts (Codex review, 2026-09-22). With
             // edges present (63 µs apart on the Bergamo) it never fires.
-            // An edge that comes between two of these waits is held by the
-            // pin's edge latch: counted, and with the late flag of the
-            // Triggered configuration taken at the next wait
-            // (eint_edge_logic.h).
             if (!triggered_active_) break;
-            if (wait_eint_edge(trig_wait_, 1000, scan_trig_rising(scan_cfg_),
-                               scan_trig_late(scan_cfg_)) == EintEdge::Got::None) break;
+            if (!wait_eint_edge(1000, scan_trig_rising(scan_cfg_))) break;
             // next-steps-pr-15.md #1 / gh-16 #1: a faulted row must not
             // advance the row counter — that would consume the EINT edge
             // without the row ever displaying. Retry the SAME row on the
