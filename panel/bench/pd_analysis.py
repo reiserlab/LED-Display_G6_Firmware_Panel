@@ -13,12 +13,13 @@ Three kinds of condition, told apart by meta["kind"] if present, else by the ste
 
     python3 pd_analysis.py <folder> [--dark pd_A4_dark1.npz] [--figs <folder>] [--json out.json]
 
-Exit code 0: read and analysed; 1: a file could not be read, or a condition is void (edges sent
+Exit code 0: read and analyzed; 1: a file could not be read, or a condition is void (edges sent
 and records got differ, records without a trigger edge): listed as INTEGRITY, void ones get no ratio.
 Nothing here grades a result against a limit: the report does that, with the numbers printed.
 """
 import argparse
 import json
+import os
 import pathlib
 import sys
 
@@ -27,6 +28,8 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import pd_plan_expected as model  # noqa: E402
 
+VERSION = "2026-12-21.3"
+OUTPUT_SCHEMA = 2      # of the JSON this script writes
 TYPES = ("violet", "blue", "yellow", "orange-red")
 K_SIGMA = 6.0          # a sample is light if it is this many noise sigmas above the dark level
 MIN_RUN = 2            # ... for at least this many samples in a row (timing and stream)
@@ -66,10 +69,23 @@ def load(path):
         "det": z["det"].astype(np.float32) * float(z["det_scale"]) + float(z["det_offset"]),
         "t_host": z["t_host"] if "t_host" in z.files else None,
     }
+    if "det_last_volts" in z.files:
+        # the last record (of a stream: its last samples) in volts as the scope gave it, against
+        # counts x scale + offset in float64; two counts apart are allowed
+        want = np.asarray(z["det_last_volts"], dtype=np.float64).reshape(-1)
+        raw = z["det"][-1] if z["det"].ndim == 2 else z["det"].reshape(-1)[-want.size:] if want.size else z["det"][:0]
+        got = raw.astype(np.float64).reshape(-1) * float(z["det_scale"]) + float(z["det_offset"])
+        if want.size == 0 or want.size != got.size or not np.all(np.isfinite(want)):
+            raise Bad("det_last_volts has another length than a record, or holds a value that is not a number")
+        if not np.max(np.abs(want - got)) <= 2.01 * abs(float(z["det_scale"])):
+            raise Bad("det_last_volts does not match the last record times det_scale: the scale is wrong")
     if c["trig"].shape != c["det"].shape:
         raise Bad(f"trig {c['trig'].shape} and det {c['det'].shape} differ in shape")
     if not c["fs"] > 0:
         raise Bad("fs_hz is not positive")
+    if float(z["det_scale"]) == 0 or float(z["trig_scale"]) == 0:
+        raise Bad("a scale factor is zero")
+    c["det_lsb"] = abs(float(z["det_scale"]))
     return c
 
 
@@ -87,14 +103,17 @@ def kind_of(c):
 
 def expected(meta):
     """Model numbers for the condition, or None if the meta does not say enough."""
+    if "table" not in meta:
+        return None
     try:
         table = [int(x) for x in meta["table"]]
         rng = int(meta.get("range", 0))
         level = int(meta.get("level", 15))
-    except (KeyError, TypeError, ValueError):
-        return None
-    if len(table) != 4 or not 0 <= rng <= 6:
-        return None
+    except (TypeError, ValueError):
+        raise Bad(f"meta table, range or level is not a number: {meta.get('table')!r}, {meta.get('range')!r}, "
+                  f"{meta.get('level')!r}")
+    if len(table) != 4 or not 0 <= rng <= 6 or not 0 <= level <= 15:
+        raise Bad(f"meta needs a table of four windows, a range 0 to 6 and a level 0 to 15, not {table}, {rng}, {level}")
     units = [model.unit_on_cycles(w, d, rng) for w, d in zip(table, model.DEAD_NS)]
     ns = [u * 1000.0 / model.CYCLES_PER_US for u in units]
     rnd = sum((u + 3) if u else 5 for u in units) / model.CYCLES_PER_US * 1e-6
@@ -106,8 +125,11 @@ def expected(meta):
         at += u + 3 if u else 5
     types = lit_types(meta)
     first = min((starts[k] for k in types if starts[k] is not None), default=None)
+    ends = [(starts[k] - model.DEAD_NS[k] * 1e-9 + ns[k] * 1e-9, ns[k] * 1e-9) for k in types if starts[k] is not None]
+    last_end, last_unit = max(ends) if ends else (None, None)
     return {"unit_ns": ns, "round_s": rnd, "row_s": model.row_cycles(units) / model.CYCLES_PER_US * 1e-6,
             "level": level, "lit_ns": [max(x, 0.0) * level for x in lit], "first_light_in_row_s": first,
+            "round_last_s": last_end, "last_unit_s": last_unit,
             "pulses": level * sum(1 for k in types if units[k]), "min_unit_s": min(
                 (ns[k] * 1e-9 for k in types if units[k]), default=None)}
 
@@ -120,7 +142,7 @@ def lit_types(meta):
 
 def trig_mid(trig):
     sub = trig.reshape(-1)[:: max(1, trig.size // 200000)]
-    lo, hi = np.percentile(sub, [2, 98])
+    lo, hi = np.percentile(sub, [0.5, 99.5])
     if hi - lo < 0.2:
         raise Bad(f"the trigger channel does not swing ({lo:.3f} to {hi:.3f} V)")
     return 0.5 * (lo + hi)
@@ -224,6 +246,9 @@ def analyze_shape(c):
     n0 = c["pre"] * fs
     if light_trig:
         e = np.full(R, n0)
+        if c["pre"] < 0.3e-6:
+            res["void"].append(f"only {c['pre'] * 1e9:.0f} ns before the trigger point: the rise of the pulse "
+                               f"the scope triggered on is not in the record (0.3 us is needed)")
     else:
         mid = trig_mid(trig)
         fall = falling_edge(meta)
@@ -243,7 +268,7 @@ def analyze_shape(c):
         res["void"].append(f"edges sent {sent}, records got {got}, records in file {R}")
 
     # window of the row and the dark samples around it
-    w0 = np.floor(e).astype(int)
+    w0 = np.maximum(0, np.floor(e - (0.3e-6 * fs if light_trig else 0)).astype(int))
     w1 = np.minimum(N, (e + (LAT_MAX_S + 1.1 * row_s) * fs).astype(int))
     n = np.arange(N)
     area = np.empty(R)
@@ -252,7 +277,9 @@ def analyze_shape(c):
     dark_pool = []
     for k in range(R):
         if light_trig:
-            dark = n < w0[k] - 0.2e-6 * fs
+            # the trigger lands on any pulse of any lit row: no dark time is known, so the dark
+            # level is taken from the lowest fifth of the samples
+            dark = det[k] <= np.percentile(det[k], 20)
         else:
             dark = (n < w0[k] - 0.2e-6 * fs) | (n > w1[k] + 1e-6 * fs)
             if dark.sum() < 100:
@@ -266,7 +293,11 @@ def analyze_shape(c):
         area[k] = x.sum() / fs
         sm = np.convolve(x, np.ones(3) / 3, mode="same") if x.size >= 3 else x
         peak[k] = sm.max() if sm.size else 0.0
-    sigma = robust_sigma(np.concatenate(dark_pool))
+    # never below one count of the scope: quantized noise can make the robust estimate collapse
+    sigma = max(robust_sigma(np.concatenate(dark_pool)) * (2.5 if light_trig else 1.0), c["det_lsb"])
+    if light_trig:
+        res["problems"].append("scope triggered on the light: a record holds pulses of several rows; "
+                               "only width and spacing mean something, not the count, the area or the row profile")
     lit = peak > K_SIGMA * sigma
     res.update(noise_v=sigma, lit_records=int(lit.sum()),
                peak_v=float(np.percentile(peak[lit], 95)) if lit.any() else 0.0,
@@ -281,12 +312,35 @@ def analyze_shape(c):
         p1, p2 = cyc[:half].mean(0), cyc[half:].mean(0)
         res["row_profile"] = [float(v) for v in prof]
         res["row_profile_corr"] = float(np.corrcoef(p1, p2)[0, 1]) if p1.std() > 0 and p2.std() > 0 else float("nan")
-        if lit.sum() > R // 4 and not res["row_profile_corr"] > 0.9:
+        if not light_trig and lit.sum() > R // 4 and not res["row_profile_corr"] > 0.9:
             res["problems"].append("the 20-row profile of the first half does not repeat in the second half: "
                                    "the row order slipped (an edge the panel did not take, or a lost record)")
+        if not light_trig:
+            # Did every edge move the panel on by one row? The scope cannot say: the panel does not
+            # see an edge during a rebuild. If it misses one, the row that each record shows moves
+            # by one and the rows are no longer equally weighted. So the place of the 20-row profile
+            # (the phase of its first harmonic) is followed through the set in up to ten blocks.
+            ph = np.exp(2j * np.pi * np.arange(20) / 20)
+            blocks = np.array_split(cyc, min(10, cyc.shape[0]))
+            zb = np.array([b.mean(0) @ ph for b in blocks])
+            sig_a = 1.5 * sigma * np.sqrt(float(np.mean(w1 - w0))) / fs          # noise of one record's area
+            noise_rows = (np.sqrt(10.0 / min(b.shape[0] for b in blocks)) * sig_a
+                          / max(float(np.median(np.abs(zb))), 1e-30) * 20 / (2 * np.pi))
+            res["row_phase_noise_rows"] = float(noise_rows)
+            if noise_rows > 0.1:
+                res["row_phase_moved_rows"] = None
+                res["problems"].append("the row phase cannot be followed (the 20-row profile is too flat or too "
+                                       "noisy): a missed edge would not be seen in this condition")
+            else:
+                moved = float(np.max(np.abs(np.angle(zb * np.conj(zb[0])))) * 20 / (2 * np.pi))
+                res["row_phase_moved_rows"] = moved
+                if moved > 0.5:
+                    res["void"].append(f"the 20-row profile moved by {moved:.1f} rows during the set: the panel did "
+                                       f"not take every edge, so the rows are not equally weighted")
     else:
         res["area_sem_vs"] = float(area.std(ddof=1) / np.sqrt(R)) if R > 1 else float("nan")
-        res["problems"].append(f"{R} records are not whole 20-row cycles: the rows are not equally weighted")
+        if not light_trig:
+            res["problems"].append(f"{R} records are not whole 20-row cycles: the rows are not equally weighted")
 
     # first light after the edge, record by record
     onset = np.full(R, np.nan)
@@ -349,6 +403,11 @@ def analyze_shape(c):
                     if prev > 0 and win(ps[-1]) < 0.8 * prev * (ps[-1]["width"] / ps[-2]["width"]):
                         low += 1
                 res["last_pulse_low_records"] = low
+    if light_trig:      # only width and spacing mean something: the rest is not a measurement here
+        for k in ("area_vs", "area_sem_vs", "pulses", "row_light_s", "last_over_median_area", "min_over_median_area",
+                  "last_pulse_low_records", "row_profile", "row_profile_corr"):
+            if k in res:
+                res[k] = None
     return res
 
 
@@ -394,7 +453,15 @@ def analyze_timing(c, dark):
         raise Bad("timing condition needs [records, samples]")
     R, N = det.shape
     exp = expected(meta)
-    res = {"kind": "timing", "records": R, "expected": exp, "problems": [], "void": []}
+    res = {"kind": "timing", "records": R, "expected": exp, "problems": [], "void": [],
+           "threshold_from": dark["name"] if dark else "this file"}
+    raw_levels = meta.get("levels", [])
+    if not isinstance(raw_levels, list) or any(type(x) is not int or not 1 <= x <= 15 for x in raw_levels) \
+            or len(set(raw_levels)) != len(raw_levels):
+        raise Bad(f"meta levels must be a list of different gray levels 1 to 15, not {raw_levels!r}")
+    if exp is None:
+        res["problems"].append("no table in the meta: no model, so the length of a row and light after the "
+                               "allowed time are not judged")
     if dark is None:
         sub = det.reshape(-1)[:: max(1, det.size // 2000000)]
         base = float(np.percentile(sub, 5))
@@ -470,13 +537,18 @@ def analyze_timing(c, dark):
                 fold_sum += seg
                 fold_n += 1
     if no_edges:
-        res["void"].append(f"{no_edges} of {R} records have fewer than two trigger edges and were not analysed")
+        res["void"].append(f"{no_edges} of {R} records have fewer than two trigger edges and were not analyzed")
     if lines == 0:
         raise Bad("no whole line in any record (trigger edges not found)")
     res.update(lines=lines, lit_lines=lit_lines, dark_lines=lines - lit_lines, rows=len(rows),
                period_s=float(np.median(periods) / fs), allowed_s=allow,
-               light_outside=len(outside), light_outside_list=outside[:20],
+               light_outside=len(outside) if allow is not None else None, light_outside_list=outside[:20],
                light_before_first_edge=len(start_light), light_before_first_edge_list=start_light[:20])
+    is_dark = str(meta.get("step", "")).upper().startswith("A4") or bool(meta.get("dark")) \
+        or (exp is not None and exp["level"] == 0)
+    if not rows and not is_dark:
+        res["void"].append("no light found, and this is not a dark set: the condition was not seen, so nothing "
+                           "is shown about late light either")
     if rows:
         lat = np.array([r["lat"] for r in rows])
         dur = np.array([r["dur"] for r in rows])
@@ -491,36 +563,100 @@ def analyze_timing(c, dark):
             res["void"].append("no whole bright row found")
             return res
         st = lambda v: {"min": float(v.min()), "median": float(np.median(v)), "max": float(v.max())}
-        md = float(np.median(dur[isb]))
+        # The frames of a condition can differ in gray level (C2: levels 15 and 8 in turn): a row
+        # of level L is lit for (L - 1) rounds and one round's light. Each row goes to the level
+        # whose MODEL length is nearest. Three checks that do not learn from the rows themselves:
+        # the length against the model of that level, the pulse count against the level (one-type
+        # frames), and a row whose level differs from both of its neighbors in the record (the
+        # frame changes every 40 lines or so, never for one line). A level 15 row cut down to
+        # exactly the length of level 8 cannot otherwise be told from a level 8 row.
+        levels = raw_levels or ([exp["level"]] if exp else [])
+        one_type = len(lit_types(meta)) == 1
+        res["pulse_by_pulse"] = one_type
+        modeled = bool(exp and levels and exp["round_last_s"] is not None)
+        if modeled:
+            span = exp["round_last_s"] - exp["first_light_in_row_s"]
+            want = np.array([(L - 1) * exp["round_s"] + span for L in levels])
+            which = np.argmin(np.abs(dur[:, None] - want[None, :]), axis=1)
+            tol = max(3 / fs, 0.5 * exp["last_unit_s"])
+            misfit = isb & (np.abs(dur - want[which]) > 0.5 * exp["round_s"])      # fits no declared level
+        else:
+            levels, which = [None], np.zeros(len(rows), dtype=int)
+            want = np.array([float(np.median(dur[isb]))])
+            tol = 0.1 * float(want[0])
+            misfit = np.zeros(len(rows), dtype=bool)
+        med_dur = want.copy()
+        med_end = float(np.median(lat[isb])) + want      # until rows of the level are found: from the model
+        found = []
+        for q, L in enumerate(levels):
+            m = isb & (which == q) & ~misfit
+            if m.any():
+                med_dur[q], med_end[q] = np.median(dur[m]), np.median(end[m])
+            item = {"level": L, "bright_rows": int(m.sum()),
+                    "light_s": float(med_dur[q]) if m.any() else None,
+                    "model_light_s": float(want[q]) if modeled else None,
+                    "pulses": float(np.median(nrun[m])) if (m.any() and one_type) else None}
+            found.append(item)
+            if modeled and not m.any():
+                res["problems"].append(f"level {L} is declared but no bright row of its length was found")
+            elif modeled and abs(med_dur[q] - want[q]) > tol:
+                res["problems"].append(f"rows of level {L} are lit {med_dur[q] * 1e6:.3f} us, the model says "
+                                       f"{want[q] * 1e6:.3f} us: more than {tol * 1e6:.3f} us apart")
+            if modeled and len(levels) > 1 and 0 < m.sum() < 0.05 * isb.sum():
+                res["problems"].append(f"level {L} has only {int(m.sum())} of {int(isb.sum())} bright rows: the frames "
+                                       f"did not alternate as declared, or these are cut rows of another level")
+        md = float(np.max(med_dur))
         res.update(latency_s=st(lat[isb]), row_light_s=st(dur[isb]), last_light_after_edge_s=st(end),
                    plateau_v=float(np.median(lev[isb])), bright_rows=int(isb.sum()), cut_rows=int(cut.sum()),
-                   runs=st(nrun[isb]))
+                   runs=st(nrun[isb]) if one_type else None, levels_found=found, length_tolerance_s=float(tol))
         res["smallest_late_pulse_seen"] = float((thr - base) / max(res["plateau_v"], 1e-12))
         if res["smallest_late_pulse_seen"] > 0.5:
             res["problems"].append("the threshold is more than half of a bright row's level: late light could be missed")
-        # odd: a bright whole row of the wrong length or start; any row whose light ends late (for a
-        # row cut by the record end the end is a lower bound). A dim row is seen only in part, so
-        # its start and length say nothing, but its end cannot be later than the true one.
-        late = end > float(np.median(end[isb])) + max(1e-6, 0.1 * md)
-        odd = np.flatnonzero((isb & ((np.abs(dur - md) > 0.1 * md) | (lat > np.median(lat[isb]) + LAT_MAX_S)
-                                     | (lat < 0))) | late)
+        # a row whose level differs from both neighbors in its record
+        at = {(r["record"], r["edge"]): i for i, r in enumerate(rows)}
+        lone = np.zeros(len(rows), dtype=bool)
+        checked = 0
+        if len(levels) > 1:
+            for i, r in enumerate(rows):
+                a, b = at.get((r["record"], r["edge"] - 1)), at.get((r["record"], r["edge"] + 1))
+                if isb[i] and a is not None and b is not None and isb[a] and isb[b]:
+                    checked += 1
+                    lone[i] = which[a] == which[b] != which[i]
+            # the others (first and last line of a record, rows next to a dim row) have no such check
+            res["rows_checked_by_neighbors"] = checked
+        # odd: a bright whole row whose length fits no level, or differs from the other rows of its
+        # level, or stands alone in its level, or starts wrong; any row whose light ends late (for
+        # a row cut by the record end the end is a lower bound). A dim row is seen only in part,
+        # so its start and length say nothing, but its end cannot be later than the true one.
+        late = end > float(np.max(med_end)) + max(1e-6, 0.1 * md)
+        off = isb & (np.abs(dur - (want if modeled else med_dur)[which]) > tol)    # each row against the model
+        odd = np.flatnonzero(misfit | off | lone | late
+                             | (isb & ((lat > np.median(lat[isb]) + LAT_MAX_S) | (lat < 0))))
+        why = lambda i: ", ".join(w for w, f in (("fits no level", misfit[i]), ("length", off[i] and not misfit[i]),
+                                                 ("alone in its level", lone[i]), ("ends late", late[i])) if f) or "start"
         res["odd_rows"] = [{"record": rows[i]["record"], "edge": rows[i]["edge"],
                             "latency_us": float(lat[i] * 1e6), "light_us": float(dur[i] * 1e6),
-                            "end_us": float(end[i] * 1e6), "cut_by_record_end": bool(cut[i])} for i in odd[:20]]
+                            "end_us": float(end[i] * 1e6), "cut_by_record_end": bool(cut[i]), "why": why(i)}
+                           for i in odd[:20]]
         res["odd_row_count"] = int(odd.size)
-        # pulse by pulse (one-type frames: the pulses of a row are separate runs): rows with fewer
-        # pulses than the others, and rows whose last pulse is low
-        mr = float(np.median(nrun[isb]))
-        few = np.flatnonzero(isb & (nrun < mr))
-        low = np.flatnonzero(isb & (nrun >= 3) & (last < 0.7))
-        res.update(rows_with_fewer_pulses=int(few.size), rows_with_low_last_pulse=int(low.size),
-                   fewer_pulses_list=[{"record": rows[i]["record"], "edge": rows[i]["edge"], "pulses": int(nrun[i])}
-                                      for i in few[:20]],
-                   low_last_pulse_list=[{"record": rows[i]["record"], "edge": rows[i]["edge"],
-                                         "last_over_median": float(last[i])} for i in low[:20]])
+        # pulse by pulse, only for a frame of one LED type (with several types lit the pulses follow
+        # each other within 20 ns and the runs break up by chance): the count of separate pulses
+        # against the row's level, and the last pulse against the row's median pulse
+        if one_type:
+            need = np.array([L if L is not None else np.median(nrun[isb]) for L in levels])[which]
+            few = np.flatnonzero(isb & (nrun != need))
+            low = np.flatnonzero(isb & (nrun >= 3) & (last < 0.7))
+            res.update(rows_with_wrong_pulse_count=int(few.size), rows_with_low_last_pulse=int(low.size),
+                       wrong_pulse_count_list=[{"record": rows[i]["record"], "edge": rows[i]["edge"],
+                                                "pulses": int(nrun[i]), "level": levels[which[i]]} for i in few[:20]],
+                       low_last_pulse_list=[{"record": rows[i]["record"], "edge": rows[i]["edge"],
+                                             "last_over_median": float(last[i])} for i in low[:20]])
+        else:
+            res.update(rows_with_wrong_pulse_count=None, rows_with_low_last_pulse=None,
+                       wrong_pulse_count_list=[], low_last_pulse_list=[])
         # Rows far from the detector can be below the threshold, so a dark line is not yet a skipped
         # one. A hole is a dark line between two bright ones: the rows follow each other, so the
-        # neighbours of a bright row are not dark.
+        # neighbors of a bright row are not dark.
         holes = []
         for k, pl in per_line:
             for i in range(1, len(pl) - 1):
@@ -584,52 +720,70 @@ def report(name, meta, r):
     if r["kind"] == "shape":
         print(f"  records {r['records']} (lit {r['lit_records']}, lined up {r.get('aligned_records', 0)}), "
               f"noise {r['noise_v'] * 1e3:.3f} mV, peak {r['peak_v'] * 1e3:.2f} mV")
-        print(f"  area per line {r['area_vs'] * 1e9:.4f} +- {r['area_sem_vs'] * 1e9:.4f} nV s")
-        if "pulses" in r:
-            want = f" (model: {exp['pulses']} pulses, round {us(exp['round_s'])} us, row {us(exp['row_s'])} us)" if exp else ""
-            print(f"  pulses {r['pulses']}, width {us(r.get('width_s'))} us "
-                  f"({us(r.get('width_min_s'))} to {us(r.get('width_max_s'))}), spacing {us(r.get('spacing_s'))} us, "
-                  f"first to last light {us(r.get('row_light_s'))} us{want}")
-            print(f"  last pulse / median area {r.get('last_over_median_area', float('nan')):.3f}, "
-                  f"smallest / median {r.get('min_over_median_area', float('nan')):.3f}; "
-                  f"rise 10-90 % {us(r.get('rise_10_90_s'))} us, fall {us(r.get('fall_90_10_s'))} us")
-            if "last_pulse_low_records" in r:
-                print(f"  records with the last pulse below 0.8 of the one before it: {r['last_pulse_low_records']} "
-                      f"of {r['aligned_records']} lined up")
-        if "latency_s" in r:
-            v = r["latency_s"]
-            print(f"  edge to first light {us(v['min'])} / {us(v['median'])} / {us(v['max'])} us (min / median / max, {v['records']} records)")
-            if "row_start_s" in r:
-                w = r["row_start_s"]
-                print(f"  edge to row start (first light minus the model's place of this frame's first pulse) "
-                      f"{us(w['min'])} / {us(w['median'])} / {us(w['max'])} us")
-        if "row_profile_corr" in r:
-            print(f"  20-row profile: first half against second half r = {r['row_profile_corr']:.3f}")
+        if meta.get("light_triggered"):
+            print(f"  width {us(r.get('width_s'))} us ({us(r.get('width_min_s'))} to {us(r.get('width_max_s'))}), "
+                  f"spacing {us(r.get('spacing_s'))} us; rise 10-90 % {us(r.get('rise_10_90_s'))} us, "
+                  f"fall {us(r.get('fall_90_10_s'))} us")
+        else:
+            print(f"  area per line {r['area_vs'] * 1e9:.4f} +- {r['area_sem_vs'] * 1e9:.4f} nV s")
+            if "pulses" in r:
+                want = f" (model: {exp['pulses']} pulses, round {us(exp['round_s'])} us, row {us(exp['row_s'])} us)" if exp else ""
+                print(f"  pulses {r['pulses']}, width {us(r.get('width_s'))} us "
+                      f"({us(r.get('width_min_s'))} to {us(r.get('width_max_s'))}), spacing {us(r.get('spacing_s'))} us, "
+                      f"first to last light {us(r.get('row_light_s'))} us{want}")
+                print(f"  last pulse / median area {r.get('last_over_median_area', float('nan')):.3f}, "
+                      f"smallest / median {r.get('min_over_median_area', float('nan')):.3f}; "
+                      f"rise 10-90 % {us(r.get('rise_10_90_s'))} us, fall {us(r.get('fall_90_10_s'))} us")
+                if "last_pulse_low_records" in r:
+                    print(f"  records with the last pulse below 0.8 of the one before it: {r['last_pulse_low_records']} "
+                          f"of {r['aligned_records']} lined up")
+            if "latency_s" in r:
+                v = r["latency_s"]
+                print(f"  edge to first light {us(v['min'])} / {us(v['median'])} / {us(v['max'])} us (min / median / max, {v['records']} records)")
+                if "row_start_s" in r:
+                    w = r["row_start_s"]
+                    print(f"  edge to row start (first light minus the model's place of this frame's first pulse) "
+                          f"{us(w['min'])} / {us(w['median'])} / {us(w['max'])} us")
+            if "row_profile_corr" in r:
+                moved = r.get("row_phase_moved_rows")
+                print(f"  20-row profile: first half against second half r = {r['row_profile_corr']:.3f}; moved through "
+                      f"the set by {'n/a' if moved is None else '%.2f' % moved} rows "
+                      f"(noise {r.get('row_phase_noise_rows', float('nan')):.2f})")
     elif r["kind"] == "timing":
         print(f"  records {r['records']}, period {us(r['period_s'])} us, lines {r['lines']}: lit {r['lit_lines']}, "
               f"dark {r['dark_lines']}; rows found {r['rows']}")
-        print(f"  dark {r['dark_v'] * 1e3:.3f} mV, noise {r['noise_v'] * 1e3:.3f} mV, threshold {r['threshold_v'] * 1e3:.3f} mV")
+        print(f"  dark {r['dark_v'] * 1e3:.3f} mV, noise {r['noise_v'] * 1e3:.3f} mV, threshold {r['threshold_v'] * 1e3:.3f} mV "
+              f"(from {r['threshold_from']})")
         if "latency_s" in r:
             for key, label in (("latency_s", f"edge to first light, {r['bright_rows']} bright whole rows"),
                                ("row_light_s", "first to last light, the same rows"),
                                ("last_light_after_edge_s", "edge to LAST light, all rows")):
                 v = r[key]
                 print(f"  {label}: {us(v['min'])} / {us(v['median'])} / {us(v['max'])} us (min / median / max)")
-            v = r["runs"]
-            print(f"  separate pulses per bright row {v['min']:.0f} / {v['median']:.0f} / {v['max']:.0f}; "
-                  f"rows with fewer than the median {r['rows_with_fewer_pulses']}; "
-                  f"rows with the last pulse below 0.7 of the row's median {r['rows_with_low_last_pulse']}")
+            for q in r["levels_found"]:
+                print(f"  rows of level {q['level']}: {q['bright_rows']} bright, lit {us(q['light_s'])} us, "
+                      f"model {us(q['model_light_s'])} us (a row is odd beyond +- {us(r['length_tolerance_s'])} us)")
+            if "rows_checked_by_neighbors" in r:
+                print(f"  rows with two bright neighbors in their record (checked for a level of their own): "
+                      f"{r['rows_checked_by_neighbors']} of {r['bright_rows']}")
+            if r["pulse_by_pulse"]:
+                v = r["runs"]
+                print(f"  separate pulses per bright row {v['min']:.0f} / {v['median']:.0f} / {v['max']:.0f}; "
+                      f"rows whose count is not their level {r['rows_with_wrong_pulse_count']}; "
+                      f"rows with the last pulse below 0.7 of the row's median {r['rows_with_low_last_pulse']}")
+            else:
+                print("  pulses not counted row by row: more than one LED type is lit (the pulses run into each other)")
             print(f"  smallest late pulse that would be seen: {100 * r['smallest_late_pulse_seen']:.1f} % of a bright row's level; "
                   f"odd rows {r['odd_row_count']}; dark lines between two bright ones (skipped) {r['holes']}; "
                   f"rows cut by the record end {r['cut_rows']}")
             for o in r["odd_rows"]:
                 print(f"    odd: record {o['record']} edge {o['edge']}: first light {o['latency_us']:.3f} us, "
-                      f"lit {o['light_us']:.3f} us, last light {o['end_us']:.3f} us"
+                      f"lit {o['light_us']:.3f} us, last light {o['end_us']:.3f} us ({o['why']})"
                       f"{' or later (cut by the record end)' if o['cut_by_record_end'] else ''}")
             for h in r["hole_list"]:
                 print(f"    skipped: record {h['record']} line {h['line']}")
-            for h in r["fewer_pulses_list"]:
-                print(f"    fewer pulses: record {h['record']} edge {h['edge']}: {h['pulses']}")
+            for h in r["wrong_pulse_count_list"]:
+                print(f"    pulse count: record {h['record']} edge {h['edge']}: {h['pulses']} pulses in a level {h['level']} row")
             for h in r["low_last_pulse_list"]:
                 print(f"    low last pulse: record {h['record']} edge {h['edge']}: {h['last_over_median']:.2f}")
         if r.get("allowed_s") is not None:
@@ -711,7 +865,8 @@ def figures(results, outdir):
             ax.plot(r["_tg"] * 1e6, r["_mean"] * 1e3, color=ink, lw=1)
             ax.set_xlabel("time after the first light (µs)")
             ax.set_ylabel("detector (mV)")
-            ax.set_title(f"{meta.get('step', '')} {meta.get('label', stem)}: {r.get('pulses', 0)} pulses, "
+            n_p = "" if r.get("pulses") is None else f"{r['pulses']} pulses, "
+            ax.set_title(f"{'VOID  ' if r.get('void') else ''}{meta.get('step', '')} {meta.get('label', stem)}: {n_p}"
                          f"width {us(r.get('width_s'))} µs", loc="left", fontsize=10)
         elif r["kind"] == "timing" and "_fold_t" in r:
             fig, ax = plt.subplots(figsize=(9, 3))
@@ -722,7 +877,7 @@ def figures(results, outdir):
             ax.set_xlabel("time after the trigger edge (µs)")
             ax.set_ylabel("detector above dark (mV)")
             last = r.get("last_light_after_edge_s", {}).get("max")
-            ax.set_title(f"{meta.get('step', '')} {meta.get('label', stem)}: {r['lines']} lines, "
+            ax.set_title(f"{'VOID  ' if r.get('void') else ''}{meta.get('step', '')} {meta.get('label', stem)}: {r['lines']} lines, "
                          f"latest light {us(last)} µs after the edge", loc="left", fontsize=10)
             ax.legend(frameon=False, fontsize=8, loc="upper right")
         else:
@@ -748,9 +903,10 @@ def main(argv=None):
         print(f"no pd_*.npz in {folder}")
         return 1
     integrity, results, dark = [], [], None
-    dark_file = pathlib.Path(a.dark) if a.dark else next(
-        (f for f in files if f.name.upper().startswith("PD_A4")), None)
-    if dark_file is not None:
+    candidates = [pathlib.Path(a.dark)] if a.dark else [f for f in files if f.name.upper().startswith("PD_A4")]
+    for dark_file in candidates:                            # the first dark set that can be read
+        if dark is not None:
+            break
         try:
             dark = dark_level(load(dark_file))
             print(f"dark set {dark['name']}: level {dark['base'] * 1e3:.3f} mV, noise {dark['sigma'] * 1e3:.3f} mV, "
@@ -768,7 +924,9 @@ def main(argv=None):
                 r = analyze_shape(c) if k == "shape" else analyze_timing(c, dark) if k == "timing" \
                     else analyze_stream(c, dark)
         except Exception as e:                              # noqa: BLE001
-            integrity.append(f"{f.name}: {type(e).__name__}: {e}")
+            msg = f"{f.name}: {type(e).__name__}: {e}"
+            if msg not in integrity:                        # a bad dark set is already listed
+                integrity.append(msg)
             continue
         results.append((c["name"], c["meta"], r))
         report(c["name"], c["meta"], r)
@@ -779,10 +937,13 @@ def main(argv=None):
     if a.figs:
         figures(results, a.figs)
     if a.json:
-        clean = {"conditions": [{"file": n, "meta": m, "result": {k: v for k, v in r.items() if not k.startswith("_")}}
+        clean = {"analysis": {"script": "pd_analysis.py", "version": VERSION, "output_schema": OUTPUT_SCHEMA, "k_sigma": K_SIGMA, "min_run": MIN_RUN,
+                              "merge_s": MERGE_S, "lat_max_s": LAT_MAX_S, "dead_ns": list(model.DEAD_NS),
+                              "dark_set": dark["name"] if dark else None},
+                 "conditions": [{"file": n, "meta": m, "result": {k: v for k, v in r.items() if not k.startswith("_")}}
                                 for n, m, r in results],
                  "ratios": rows, "ratio_notes": notes, "integrity": integrity}
-        tmp = pathlib.Path(a.json + ".tmp")
+        tmp = pathlib.Path(f"{a.json}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(clean, indent=1))
         tmp.replace(a.json)
     print(f"\nINTEGRITY problems: {len(integrity)}")

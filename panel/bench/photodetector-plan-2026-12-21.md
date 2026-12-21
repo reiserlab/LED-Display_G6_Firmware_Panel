@@ -60,18 +60,25 @@ electrical trigger is the time zero, and the Triggered table can be any table th
 Two kinds of acquisition (as agreed with the 10-10 session, 10:00; the AD3 scope holds 32,768
 samples a channel and re-arms about 130 times a second, about 30 MHz with the BNC adapter):
 
-- **Shape and area (parts B and D): trigger 100 Hz, every line recorded.** Each trigger lights the
-  next of the 20 rows, and the rows are at different distances from the detector, so two conditions
-  can be compared only if both saw the same rows. The AD3 output emits a counted burst of exactly
-  2000 edges at 100 Hz, 25 % HIGH (slower than the scope re-arms), and the scope must return 2000
-  records: every row is then in the set exactly 100 times. Edges sent and records got are logged; a
-  difference voids the condition. Record: 125 MS/s, from 2 µs before the edge, 60 µs long. Fallback
-  if 100 Hz does not work: 50 Hz, or 2 kHz with 2000 records taken at random (areas then carry
-  about 5 % of sampling noise).
-- **Timing (part C): several consecutive lines in one record.** 25 MS/s, 32,768 samples (1.31 ms:
-  10 lines at 8 kHz, 41 at 32 kHz), the scope triggered on the trigger line, not on the light, dark
+- **Shape and area (parts B and D): one edge per scope record, every line recorded.** Each trigger
+  lights the next of the 20 rows, and the rows are at different distances from the detector, so two
+  conditions can be compared only if both saw the same rows. As the 10-10 session runs it (agreed
+  11:15): the AD3 output holds a steady level; when the scope reports armed, the script makes exactly
+  one edge, takes the record, and returns the line (about 50 to 150 a second, timed by software). So
+  edges sent = records got by construction, and with 2000 records every row is in the set exactly
+  100 times. Both counts are still logged; a difference voids the condition. Record: 125 MS/s, 8192
+  samples (65.5 µs), the edge 250 samples (2 µs) in. The meta names the level the line rests at
+  (`idle_level`) and says if the return edge can fall inside a record. Fallback if the panel needs
+  regular edges: free-running 2 kHz with 2000 records taken at random (areas then carry about 5 %
+  of sampling noise). **The scope cannot tell whether the panel took an edge** (it does not see one
+  during a rebuild). The analysis follows the place of the 20-row profile through the set; if it
+  moves by more than half a row the condition is void and is taken again.
+- **Timing (part C): several consecutive lines in one record.** The trigger runs free at the rate
+  of the step. 25 MS/s, 32,768 samples (1.31 ms: 10 lines at 8 kHz, 41 at 32 kHz), the trigger
+  point 250 samples (10 µs) in, the scope triggered on the trigger line, not on the light, dark
   records kept, **every record kept**. 500 records (5000 lines) for C1, C2 and each set of A4; 200
-  records for the others. C6: streaming at 2 MS/s for 6 s.
+  records for the others. C6: streaming at 2 MS/s for 6.5 s (line LOW at 1 s, HIGH at 3 s, running
+  again at 5 s; the times in `meta.events`).
 
 ## A. Start (5 to 10 minutes, with Michael)
 
@@ -85,7 +92,7 @@ samples a channel and re-arms about 130 times a second, about 30 MHz with the BN
 
 ## B. The single pulse of each LED type
 
-Table as A1 (standard), `0x32`, shape acquisition (100 Hz).
+Table as A1 (standard), `0x32`, shape acquisition (one edge per record).
 
 | Step | What | Expected |
 |---|---|---|
@@ -114,7 +121,7 @@ erase.
 | Step | What | Expected |
 |---|---|---|
 | C1 | Derived windows. Trigger 8 kHz. `0x32`, all four types lit, level 15, range 0 | first light 1 to 2 µs after the **falling** edge (distribution reported); row 16.37 µs, so last light about 17.4 to 18.4 µs after the edge; a row on every line; no light above the A4 threshold in the rest of the 125 µs period |
-| C2 | As C1, two different frames sent in turn at about 190 a second (not a divisor of 8 kHz, so the frame change falls at every phase of a line). Once more with the one-type frame orange-red | as C1. A frame change may cost lines (an earlier run lost light here): skipped lines are counted and reported apart from late light. Orange-red: the last pulse whole in every lit row |
+| C2 | As C1, two frames sent in turn at about 190 a second (not a divisor of 8 kHz, so the frame change falls at every phase of a line): the block at level 15 and the same block at level 8 (`"levels": [15, 8]` in the meta). Once more with the one-type frame orange-red | as C1. A frame change may cost lines (an earlier run lost light here): skipped lines are counted and reported apart from late light. Orange-red: the last pulse whole in every lit row |
 | C3 | Table TB (2000 2300 3500 2400, sum 10.2 µs), falling. Then the standard table (sum 45 µs) | the last light moves with the table: row 11.47 µs, then 46.27 µs |
 | C4 | Table TB, **rising** (`0x07` flags 1); the gate must show the edge | first light after the **rising** edge: 31 µs (the HIGH time) before where it was in C3. Open since 5s (setting and light level were confirmed, the edge the light follows was not) |
 | C5 | Standard table, falling, trigger 32 kHz (period 31 µs, shorter than the 46 µs row). Each record at least four periods long | a whole row on every second edge. The light does run past the next edge: the firmware does not cut a row, the host must choose a table that fits |
@@ -123,8 +130,21 @@ erase.
 
 Rows far from the detector can be below the threshold, so a dark line is not yet a skipped line.
 The analysis counts as skipped a dark line between two bright ones (the rows follow each other,
-so the neighbours of a bright row are not dark), and judges the length of a row only on bright
+so the neighbors of a bright row are not dark), and judges the length of a row only on bright
 rows; a late end counts on every row.
+
+With two gray levels in turn (C2) a row is lit for 16.2 or 8.6 µs. Each row is given the level
+whose **model** length is nearest and is then checked three ways that do not learn from the rows
+themselves: its length against the model of that level (a row between the two fits no level), the
+count of separate pulses against the level (one-type frames only: with all four types lit the
+pulses run into each other at 25 MS/s and are not counted), and its neighbors (the frame changes
+every 40 lines or so, so a row whose level differs from both neighbors is odd). A level that is
+declared and never seen, or seen in under 5 % of the bright rows, is reported: the frames did not
+alternate. What stays open: a level 15 row cut to exactly the length of level 8 is found only
+where it has two bright neighbors in its record (not the first or last line of a record, not next
+to a dim row, not at a frame change); the report gives the number of rows that had the check. C1
+(one level) has no such gap. A condition that should be lit and shows no light at all is void: it
+says nothing about late light.
 
 What part C can and cannot show: a row at the wrong time at level 15 is as high as the rows at the
 right time and will be seen. Light below the threshold of A4 is not seen, conditions that were not
@@ -134,7 +154,7 @@ characterization, not a proof of zero.
 
 ## D. Gray level and window length
 
-`0x32`, one-type frame **yellow** (the longest pulse), shape acquisition (100 Hz, 60 µs records).
+`0x32`, one-type frame **yellow** (the longest pulse), shape acquisition (one edge per record, 65.5 µs records).
 Reference: B2 yellow.
 
 | Step | What | Expected |
@@ -187,7 +207,14 @@ the notes folder `panel-dim-test-images/`:
   `stream`), `command`, `table` (four numbers), `flags`, `range`, `level`, `frame` (the type names
   lit: violet, blue, yellow, orange-red; none named = all four), `light_triggered` (true for B5),
   `trigger_hz` and duty, `edges_sent`, `records_got`, `detector` (model and setting), `det_range_v`
-  and `trig_range_v` (scope ranges), sensor moved or not, the page 1 bytes read at the gate, time
+  and `trig_range_v` (scope ranges), sensor moved or not, the page 1 bytes read at the gate, time.
+  Where they apply: `levels` (a list of the gray levels the frames show in turn, C2: `[15, 8]`;
+  `level` stays the brightest), `idle_level` (shape records: the level the trigger line rests at),
+  `events` (C6: the times the line was held and released), `dark` (true for a dark set that is
+  not step A4: without it a timing condition with no light is void)
+- `det_last_volts` (optional): the last record of `det` (C6: its last samples) in volts as the scope gave it. The analysis
+  compares it with counts x scale + offset and rejects the file if they differ by more than two
+  counts or if a value is not a number
 
 Write each file under another name and rename it when it is complete, so a half-written file is
 never read.
@@ -195,6 +222,8 @@ never read.
 Plus `pd_index.jsonl` (the meta of every condition in the order run), the console log and the
 acquisition script. The panel session computes every number from the raw records
 (`pd_analysis.py`) and makes the figures. `pd_synth_test.py` checks that analysis on synthetic
-records with planted faults (a late row, a skipped line, a cut last pulse, light while the trigger
-is held, a glitch on the trigger line); it says nothing about the panel. Keep the words of
+records with planted faults (a late row, a skipped line, a cut or missing last pulse in one row
+and in every row, a row cut to another level's length, a declared level that never shows, light
+while the trigger is held, a glitch on the trigger line, a wrong scale, a lost record); it says
+nothing about the panel. Keep the words of
 `frame` in the meta to the type names (violet, blue, yellow, orange-red; none named = all four).
