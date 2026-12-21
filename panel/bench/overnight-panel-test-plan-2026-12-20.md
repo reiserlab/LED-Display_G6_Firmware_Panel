@@ -29,6 +29,24 @@ Reference configuration checksums (page 2), worked out outside the firmware:
 | TB (2000 2300 3500 2400), falling | 0x7305 | 0x11E8 |
 | TB, rising | 0xB562 | 0xD78F |
 
+## Limits known for tonight (2026-12-20, from the 10-10 session)
+
+- **No fast light detector tonight.** Michael: "Tomorrow we'll have access to a photodiode. Save those
+  experiments for then". RG20 and D4 (which edge the light follows) wait for it.
+- **No Gray_2 trials:** the bench library cannot pack a Gray_2 frame yet, so the soak sends Gray_16
+  only and the Gray_2 commands (`0x10` to `0x13`) stay unmeasured on this image (RG7 was not run
+  either). The packing, for when it is added: the same pixel order as a Gray_16 frame (pixel number =
+  20 x row index + column index, as the bench already orders them), one bit per pixel, 8 pixels per
+  byte, first pixel in bit 7; 50 bytes, then the range byte. A lit Gray_2 pixel reads as Gray_16
+  level 15.
+- **Diagnostics come through the controller's `0xD6`.** It relays the panel's whole `0x02` record: your
+  earlier logs decode `msg_count`, `samples`, `queue_drops`, `errors_shown`, `frames_skipped`,
+  `scan_faults` and the temperatures from it (`dim60-perframe_20261220_run1_console.txt`). B3 must show
+  all of these decoded for all 20 panels. If a field the stop rule needs is missing, do not start
+  stage C: tell Michael, because a reboot or a fault on the 19 panels without a sensor could then pass
+  unseen. (I considered a session Triggered table as a reboot marker and dropped it: the trials
+  themselves rewrite it and can hide the reboot.)
+
 ## Standing rules
 
 - **Supply.** The arena runs from USB-C (5 V, 5 A). No all-on frame at range 0. Range 0: at most half
@@ -42,7 +60,9 @@ Reference configuration checksums (page 2), worked out outside the firmware:
   no display frame in between.
 - **Diagnostics (`0x02`) fields.** Must not grow: `queue_drops`, `scan_faults`. Grows only by the
   deliberate glyph tests (A8 and D2: one each, on the panel that got the bad command): `errors_shown`.
-  Must keep growing: `msg_count` (a value below the last one read means the panel rebooted: stop).
+  Reboot signs (stop): `msg_count` or `samples` below the last value read, or `msg_count` grown by
+  clearly less than the messages sent to that panel since the last read. A counter at its ceiling
+  (0xFFFF) at the baseline cannot show a new fault: note it and tell Michael before the night.
   Report, no limit from me: `frames_skipped`, temperature.
 - **Shutdown procedure** (the stop rule, and the end of every stage):
   1. Stop the AD3 output with the line LOW.
@@ -53,8 +73,8 @@ Reference configuration checksums (page 2), worked out outside the firmware:
      power if your session can switch it. If it cannot, say so before stage C starts: Michael then
      decides whether the night runs without that fallback.
 - **Stop rule.** Run the shutdown procedure, log, and end the run if: a panel does not answer twice in
-  a row; `queue_drops` or `scan_faults` grows; `errors_shown` grows outside a glyph test; `msg_count`
-  goes backwards; a page 2 checksum is not the one the last command should give; light shows in a step
+  a row; `queue_drops` or `scan_faults` grows; `errors_shown` grows outside a glyph test; a reboot
+  sign; a page 2 checksum is not the one the last command should give; light shows in a step
   that must be dark; the sensor, the AD3 or the controller stops answering for 30 s; the log cannot be
   written.
 - **Log** to a durable folder: script revision, random seed, sensor settings, and per step the time,
@@ -120,8 +140,8 @@ to 15 s in seeded random order, one straight after the other (no all-off in betw
 
 | Kind | Share | What varies |
 |---|---|---|
-| One-shot stream, two patterns in turn | 40 % | 200 or 400 frames a second; range 0 to 4; Gray_16 at level 15, 8 or 1, or Gray_2 (lit = level 15 only) |
-| Persistent hold | 15 % | range 0 to 4; Gray_16 level, or Gray_2 |
+| One-shot stream, two patterns in turn | 40 % | 200 or 400 frames a second; range 0 to 4; Gray_16 at level 15, 8 or 1 (Gray_2 too once the bench can pack it: lit = level 15 only) |
+| Persistent hold | 15 % | range 0 to 4; Gray_16 level |
 | Persistent, two patterns in turn at 200 a second | 10 % | range |
 | Triggered `0x32` with the AD3 (if allowed) | 15 % | 8 or 16 kHz; range 0 to 2; derived table or TB, falling. Every fourth Triggered trial, if allowed: all-off, TB rising, read back (applied, edge, table, 0xB562 / 0xD78F), run, all-off, erase, wait 1 s, read back (derived, 0x5790 / 0x3D29) |
 | Gated `0x33` with the AD3 (if allowed) | 10 % | gate HIGH, 500 Hz, LOW; range |
@@ -148,7 +168,7 @@ Then the B5 transition list once. Sensor read every 10 s. Pass: no step change o
 | D1 | Table: cycles run, trials run by kind, failures by kind, the checkpoint drift over the night, `frames_skipped` and temperature range per panel |
 | D2 | By eye, dark room: error glyph (one bad command; `errors_shown` up by 1 on that panel), level 1 at range 4 One-shot 200 a second, a slow ramp of ranges on a half pattern: even, no flicker, no dead panel |
 | D3 | A v0.4 panel by the sensor if it can be moved: RG2, RG3 at range 0, RG5 |
-| D4 | If a fast light detector is available: RG20 (which edge the light follows) |
+| D4 | With the photodiode (expected 2026-12-21): RG20 (which edge the light follows), then RG21 (erase; read back derived, falling). Then the open fall at high rates (5r), under the conditions of RG9: derived table, range 0, level 15, 8, 16 and 32 kHz, the detector at one fixed gain: count light pulses against trigger edges over at least 1000 edges (missed rows) and compare the area of one pulse (shorter rows). |
 
 ## What a pass shows, and what it does not
 
@@ -163,6 +183,7 @@ A pass is stated per kind, for the kinds stage A allowed and stage C actually ra
 
 Not shown by this plan:
 - Which edge the light follows (needs a fast detector on a scope: D4).
+- The Gray_2 commands (not in tonight's soak; see the limits at the top).
 - v0.4 light numbers (no sensor on those panels: read-backs, fault counters and the eye only, unless D3
   is run). Scan mode 0 (single-color panels): only RG14.
 - Stored records across a power cycle; a rising-edge record across a firmware change; flashing
