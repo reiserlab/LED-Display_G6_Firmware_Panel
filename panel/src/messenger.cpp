@@ -237,6 +237,11 @@ void diag_heartbeat() {
     diag_emit(b2, snprintf(b2, sizeof(b2), "PINS r=%05lX c=%05lX\r\n",
         (unsigned long)pin_rows, (unsigned long)pin_cols));
 
+    // Triggered: edges taken late and edges dropped since boot (display.h).
+    char b3[64];
+    diag_emit(b3, snprintf(b3, sizeof(b3), "TRIG late=%lu dropped=%lu\r\n",
+        (unsigned long)display.trig_edges_late(), (unsigned long)display.trig_edges_dropped()));
+
     hb_last_ms = now; hb_last_msgs = diag_msgs; hb_last_reject = diag_reject_any;
     hb_last_skip = skip_t; hb_last_to = to_t;
     display_reset_scan_stats();            // fresh min/max window

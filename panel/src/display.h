@@ -5,6 +5,7 @@
 #include "pattern.h"
 #include "scan_config.h"
 #include "scan_logic.h"
+#include "eint_edge_logic.h"
 
 class Display {
 
@@ -31,6 +32,12 @@ class Display {
 
         // S2.2: counters surfaced in Messenger serial heartbeat.
         uint32_t frames_skipped() const { return frames_skipped_; }
+        // Triggered: edges taken late (late flag set, an edge between two
+        // waits) and times an edge was in the latch and gave no row (an edge
+        // during a row, a frame build or a pass). Read from the other core
+        // for the console.
+        uint32_t trig_edges_late() const { return trig_wait_.late; }
+        uint32_t trig_edges_dropped() const { return trig_wait_.dropped; }
 
         // Cross-core flag used by Messenger to skip command dispatch + CIPO
         // confirmation while the panel is rendering an error glyph. Single
@@ -79,6 +86,12 @@ class Display {
         // stays true until a non-Triggered pattern arrives.
         bool    triggered_active_     = false;
         uint8_t triggered_next_row_   = 0;
+        // The trigger-edge wait's memory between calls (eint_edge_logic.h):
+        // whether the wait before ran out, and the counts of edges taken late
+        // and of edges dropped. trig_restart(): Triggered begins or the
+        // trigger configuration changed; clears the pin's edge latches.
+        EintEdge::Wait trig_wait_;
+        void trig_restart();
 
         // Debug single-LED hold state (core 1). static_pending_: a Static
         // pattern was dequeued and its LED is not lit yet. static_active_: the

@@ -282,7 +282,21 @@ void test_trig_set_parse_and_rejects() {
   trig_payload(p, kActionStore, kTrigRising, 3000, 0, 5000, 4000);   // rising edge
   TEST_ASSERT_TRUE(parse_set_trig(p, action, w, tf));
   TEST_ASSERT_EQUAL_HEX8(kTrigRising, tf);
-  for (int bit = 1; bit < 8; bit++) {                       // reserved flag bits
+  trig_payload(p, kActionApply, kTrigLate, 3000, 0, 5000, 4000);     // late rows, falling edge
+  TEST_ASSERT_TRUE(parse_set_trig(p, action, w, tf));
+  TEST_ASSERT_EQUAL_HEX8(kTrigLate, tf);
+  trig_payload(p, kActionApply, kTrigRising | kTrigLate, 3000, 0, 5000, 4000);
+  TEST_ASSERT_TRUE(parse_set_trig(p, action, w, tf));
+  TEST_ASSERT_EQUAL_HEX8(kTrigRising | kTrigLate, tf);
+  // the late flag is for the session only: it cannot be stored
+  trig_payload(p, kActionStore, kTrigLate, 3000, 0, 5000, 4000);
+  TEST_ASSERT_FALSE(parse_set_trig(p, action, w, tf));
+  trig_payload(p, kActionStore, kTrigRising | kTrigLate, 3000, 0, 5000, 4000);
+  TEST_ASSERT_FALSE(parse_set_trig(p, action, w, tf));
+  TEST_ASSERT_EQUAL_HEX8(kTrigRising | kTrigLate, tf);      // untouched by rejects
+  trig_payload(p, kActionStore, kTrigRising, 3000, 0, 5000, 4000);
+  TEST_ASSERT_TRUE(parse_set_trig(p, action, w, tf));
+  for (int bit = 2; bit < 8; bit++) {                       // reserved flag bits
     trig_payload(p, kActionApply, (uint8_t)(1u << bit), 3000, 0, 5000, 4000);
     TEST_ASSERT_FALSE(parse_set_trig(p, action, w, tf));
     trig_payload(p, kActionApply, (uint8_t)((1u << bit) | kTrigRising), 3000, 0, 5000, 4000);
@@ -389,7 +403,8 @@ void test_trig_record_carries_the_trigger_edge() {
   pack_trig_record(w, 0, rec_fall);
   TEST_ASSERT_NOT_EQUAL(0, memcmp(rec, rec_fall, kRecordLen));
 
-  // A reserved flag bit in a sealed record: not accepted.
+  // A reserved flag bit in a sealed record: not accepted. That includes the
+  // late flag (bit 1), which is for the session only.
   for (int bit = 1; bit < 8; bit++) {
     pack_trig_record(w, (uint8_t)(1u << bit), rec);
     bf = 0x77;
@@ -561,6 +576,15 @@ void test_config_crc_covers_mode_and_both_tables() {
   // Fixed value for a host: the same tables, table set, rising edge
   // (Triggered state byte 0x03).
   TEST_ASSERT_EQUAL_HEX16(0x7AD4, set_rise);
+  // The late flag is part of it too (state byte 0x05, and 0x07 with the
+  // rising edge): four different values for the four flag settings.
+  uint16_t set_late = config_crc(1, a, true, t, kTrigLate);
+  uint16_t set_both = config_crc(1, a, true, t, kTrigRising | kTrigLate);
+  TEST_ASSERT_NOT_EQUAL(set_fall, set_late);
+  TEST_ASSERT_NOT_EQUAL(set_rise, set_late);
+  TEST_ASSERT_NOT_EQUAL(set_fall, set_both);
+  TEST_ASSERT_NOT_EQUAL(set_rise, set_both);
+  TEST_ASSERT_NOT_EQUAL(set_late, set_both);
 }
 
 // --- protocol table ----------------------------------------------------------

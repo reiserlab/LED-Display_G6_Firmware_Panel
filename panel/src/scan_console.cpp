@@ -17,6 +17,8 @@
 
 static const char *const BANK_NAMES[Bank::kNumBanks] = {"violet", "blue", "green", "yellow"};
 
+extern Display display;
+
 static void print_scan_config() {
     const ScanConfig &cfg = scan_config_requested();
     Serial.print("scan mode: ");
@@ -33,10 +35,13 @@ static void print_scan_config() {
         Serial.print("Triggered table (ns at level 15, range 0, set with 0x07):");
         for (int k = 0; k < Bank::kNumBanks; k++) { Serial.print(' '); Serial.print(cfg.trig_ns[k]); }
         Serial.print("  sum="); Serial.print(Bank::window_total_ns(cfg.trig_ns));
-        Serial.println(scan_trig_rising(cfg) ? "  trigger edge: rising" : "  trigger edge: falling");
+        Serial.print(scan_trig_rising(cfg) ? "  trigger edge: rising" : "  trigger edge: falling");
+        Serial.println(scan_trig_late(cfg) ? ", late rows: on" : ", late rows: off");
     } else {
         Serial.println("Triggered table: not set (standard windows / 3, trigger edge: falling)");
     }
+    Serial.print("Triggered edges since boot: taken late "); Serial.print(display.trig_edges_late());
+    Serial.print(", in the latch and not shown "); Serial.println(display.trig_edges_dropped());
 }
 
 static void print_request_error(ScanConfigResult r) {
