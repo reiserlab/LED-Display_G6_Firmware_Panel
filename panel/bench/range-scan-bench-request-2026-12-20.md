@@ -6,11 +6,16 @@ in your window, per image.
 
 ## Images
 
+**Replaced late 2026-12-20: use the `range2` images.** They are the `range` images plus the run-time
+trigger edge (steps RG17 to RG21). The `range` images (0xF83CB649, 0xD919FE72, 0x8DF10535) are
+superseded; if one is already on a panel, its results for RG0 to RG16 stand (the scan is the same), and
+only RG17 to RG21 need the new image.
+
 | File | Panels | Size | CRC32 | Build |
 |---|---|---|---|---|
-| `bankon-v05-range.bin` | v0.5 (1 to 10) | 144440 bytes | 0xF83CB649 | `pico_v031_bankon`, `-DBANK_WINDOWS_NS=7700,9900,16100,11300` |
-| `bankon-v04-range.bin` | v0.4 (11 to 20) | 144440 bytes | 0xD919FE72 | `pico_v031_bankon`, `-DBANK_WINDOWS_NS=3200,4500,10200,29900 -DDEAD_NS=37,23,26,20` |
-| `panel-usb-console-v05-range.uf2` | a lone v0.5 panel on USB | 152088 bytes (.bin) | 0x8DF10535 | `pico_v031_bankwin`, `-DSCAN_BANK_WINDOWS_DEFAULT=1` and the v0.5 table |
+| `bankon-v05-range2.bin` | v0.5 (1 to 10) | 144784 bytes | 0xB971EA36 | `pico_v031_bankon`, `-DBANK_WINDOWS_NS=7700,9900,16100,11300` |
+| `bankon-v04-range2.bin` | v0.4 (11 to 20) | 144784 bytes | 0x7E4C0779 | `pico_v031_bankon`, `-DBANK_WINDOWS_NS=3200,4500,10200,29900 -DDEAD_NS=37,23,26,20` |
+| `panel-usb-console-v05-range2.uf2` | a lone v0.5 panel on USB | 152528 bytes (.bin) | 0x7C8C45FC | `pico_v031_bankwin`, `-DSCAN_BANK_WINDOWS_DEFAULT=1` and the v0.5 table |
 
 In this folder. None has been flashed.
 
@@ -39,6 +44,12 @@ message. The flashing fix of tg2 is kept (it is the only indicator path now).
    and orange-red is at the 5-cycle floor. So in Triggered expect the color to shift at ranges 3 and 4.
 7. A table is refused only by the old limits (45 µs a window, 48 µs in all). The extra "counted row over
    48 µs is dark" rule is gone: the row slot is 50 µs and every accepted table fits.
+8. **`0x07` byte [1] is a flags byte now** (it was reserved, 0): bit 0 = 1 makes Triggered fire on the
+   RISING edge of the trigger; 0 = falling, as before. Bits 1 to 7 must be 0. Your existing `0x07`
+   payloads (byte [1] = 0) mean what they did. Page 1 byte [2] reports the active flags and byte [11]
+   the stored flags (0xFF = no stored table, as before). The page 2 checksum covers the edge: its
+   Triggered state byte is bit 0 = table set, bit 1 = rising; with the falling edge the checksum of a
+   configuration is what it was.
 
 ## Test: panel 3 (v0.5, the panel under the sensor)
 
@@ -69,7 +80,34 @@ any more; the other v0.5 panels keep it.
 | RG15 | By eye: an error glyph (send one bad command), the flashing bar during RG0, level 1 at range 4 One-shot 200 a second in a dark room | glyph and bar visible at half brightness; the dimmest step visible or not, flicker or not |
 | RG16 | `0xD6` counters on all 20 panels at the end; panel 3 alone was changed | unchanged |
 
-If time is short: RG0, RG2, RG3 (range 4 only), RG4, RG5, RG8, RG11 (gate HIGH and LOW).
+**Trigger edge** (new in the `range2` image). Table TB = 2000 2300 3500 2400 as in RG10, trigger
+8 kHz, `0x32` level 15 range 0. `0x07` payloads (11 bytes after the v3 header and the command id; the
+last byte is the CRC-8 over `07` + the ten bytes before it):
+
+- TB, falling, action 0: `00 00 D0 07 FC 08 AC 0D 60 09 FB`
+- TB, rising, action 0: `00 01 D0 07 FC 08 AC 0D 60 09 D2`
+- TB, reserved flag bit 1 set (must be rejected): `00 02 D0 07 FC 08 AC 0D 60 09 A9`
+- erase: `02 00 D0 07 FC 08 AC 0D 60 09 ED`
+
+**Before RG17:** read page 1. If flag bit 1 is set (a stored Triggered table exists on panel 3), do
+not run RG21: note the stored table and tell the panel session instead. (At 22:30 page 1 read
+"derived" on all 20 panels, so none is expected.) Send every `0x07` with no Triggered frame showing
+(an all-off frame first), read back, then start the Triggered frame.
+
+| Step | What | Expect |
+|---|---|---|
+| RG17 | TB falling. Read pages 1 and 2. Light. | page 1: flags 0x01 (applied; set, nothing stored), byte [2] = 0, table TB; checksum 0x7305; light as RG10 |
+| RG18 | TB rising. Read pages 1 and 2. Light. Then the trigger held LOW, then held HIGH (no edges). | page 1 byte [2] = 1, flags 0x01, table TB; checksum 0xB562; light as RG17 within 1 % (one row per period either way); dark with the line held at either level |
+| RG19 | The reserved-bit payload, once. Wait 6 s (the glyph shows for 3 s and the panel ignores SET commands meanwhile). Read page 1. | PE05 glyph; page 1 unchanged (byte [2] = 1, TB) |
+| RG20 | Only if a fast light detector can go on the AD3 scope next to the trigger: trigger 8 kHz with 25 % HIGH; TB falling, then TB rising | the light pulse of a row starts about 1 to 2 µs after the falling edge, then after the rising edge: it moves by 31 µs between the two. Without such a detector please say so: the sensor's mean light cannot tell the edges apart, and the edge the light follows stays unmeasured. |
+| RG21 | Erase (last step, leaves panel 3 as it was). Read pages 1 and 2. | page 1 flags 0x09 (applied, derived), byte [2] = 0, byte [11] = 0xFF, table 2567 3300 5367 3767; checksum 0x5790 (RG13's table is gone too: before RG17 the checksum was 0x8FF8) |
+
+Not asked: storing the edge (action 1) and a reboot. It writes flash on panel 3; do it only if Michael
+wants the stored path checked now (expect page 1 flags 0x07 and bytes [2] and [11] = 1 after a power
+cycle; then RG21).
+
+If time is short: RG0, RG2, RG3 (range 4 only), RG4, RG5, RG8, RG11 (gate HIGH and LOW), RG17, RG18,
+RG21.
 
 **Then, on Michael's word:** one v0.4 panel with the v0.4 image (its row is 48.67 µs, longer than any
 row measured so far): the BCM reference before the flash, then RG2, RG3 at range 0, RG5 and the

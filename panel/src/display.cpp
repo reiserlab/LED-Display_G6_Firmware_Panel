@@ -12,6 +12,7 @@
 #include <hardware/gpio.h>
 #include <hardware/sync.h>
 #include <pico/time.h>
+#include "eint_edge_logic.h"
 
 
 // EINT (GP45) fast read. The pin is in the high GPIO bank (bits 32..47 of
@@ -22,31 +23,19 @@ static inline bool eint_high() {
     return (sio_hw->gpio_hi_in & (1u << (EINT_PIN - 32))) != 0;
 }
 
-// Triggered fires on the FALLING edge; Gated is lit while EINT is HIGH
-// (constants.h). Only Triggered changed polarity in v1.3.0 — the 2P line clock
-// is LOW during the turnaround gap, the window the display may light.
+// Triggered fires on the FALLING edge unless the Triggered configuration says
+// rising (ScanConfig::trig_rising, set with 0x07); Gated is lit while EINT is
+// HIGH (constants.h). The 2P line clock is LOW during the turnaround gap, the
+// window the display may light, so falling is the default.
 
 
-// Tight-poll wait for an EINT falling (HIGH->LOW) edge with a wall-clock
-// timeout. First waits for HIGH (re-arm — handles the case where the pin is
-// still LOW from a prior edge), then for the HIGH->LOW transition. Returns
-// false if the timeout expires in either phase, true on edge detected. The
-// 64-bit `time_us_64()` read is ~50 ns; well below the 125 µs
-// min-edge-period at the spec's 8 kHz target.
-static bool wait_eint_edge(uint32_t timeout_us) {
-    uint64_t deadline = time_us_64() + timeout_us;
-
-    // Phase 1: wait for HIGH (re-arm). If already HIGH we skip.
-    while (!eint_high()) {
-        if (time_us_64() >= deadline) return false;
-        tight_loop_contents();
-    }
-    // Phase 2: wait for HIGH -> LOW (the trigger edge).
-    while (eint_high()) {
-        if (time_us_64() >= deadline) return false;
-        tight_loop_contents();
-    }
-    return true;
+// Tight-poll wait for an EINT trigger edge (falling: HIGH->LOW; rising:
+// LOW->HIGH) with a wall-clock timeout: the loop is EintEdge::wait()
+// (eint_edge_logic.h, host-tested). The 64-bit `time_us_64()` read is ~50 ns;
+// well below the 125 µs min-edge-period at the spec's 8 kHz target.
+static bool wait_eint_edge(uint32_t timeout_us, bool rising) {
+    return EintEdge::wait([] { return eint_high(); },
+                          [] { return time_us_64(); }, timeout_us, rising);
 }
 
 // ---- Scan timing instrumentation + target-period enforcement ----
@@ -238,8 +227,8 @@ void Display::initialize() {
 
     // EINT input for V1 Triggered (0x12 / 0x32) and Gated (0x13 / 0x33).
     // Pull-down, so a disconnected EINT is dark in BOTH modes: a line held
-    // LOW has no falling edge (Triggered never fires) and is below the Gated
-    // HIGH = visible level.
+    // LOW has no edge, falling or rising (Triggered never fires), and is
+    // below the Gated HIGH = visible level.
     gpio_init(EINT_PIN);
     gpio_set_dir(EINT_PIN, GPIO_IN);
     gpio_pull_down(EINT_PIN);
@@ -251,9 +240,15 @@ void Display::update() {
     // LAB-286: a scan-mode / window-table change from core 0 takes effect
     // before the next frame. Rebuild whatever is showing now (pattern or
     // error glyph); later rebuilds pick up scan_cfg_ on their own.
-    if (scan_config_poll(scan_cfg_) && have_pattern_
-            && pat_.mode() != DisplayMode::Static) {
-        rebuild_scan_data();
+    // A request that leaves the plane data as it is (the trigger edge alone,
+    // or the same configuration sent again) costs no rebuild.
+    ScanConfig next;
+    if (scan_config_poll(next)) {
+        bool same = scan_same_planes(scan_cfg_, next);
+        scan_cfg_ = next;
+        if (!same && have_pattern_ && pat_.mode() != DisplayMode::Static) {
+            rebuild_scan_data();
+        }
     }
 
     // Debug single-LED hold: ends at the next message core 0 receives (of any
@@ -402,7 +397,8 @@ void Display::update() {
 
         case DisplayMode::Triggered: {
             // V1 Triggered (0x12 / 0x32 / 0x52 / 0x62), free-running: one
-            // row per EINT asserting (HIGH->LOW) edge, wrapping 19 -> 0,
+            // row per EINT trigger edge (falling, or rising if the
+            // Triggered configuration says so), wrapping 19 -> 0,
             // forever, until a non-Triggered pattern arrives. Return after
             // EVERY row so loop1() re-enters update() and a re-streamed frame
             // is dequeued between rows (drain-to-latest), not one whole frame
@@ -414,7 +410,7 @@ void Display::update() {
             // when the scanner restarts (Codex review, 2026-09-22). With
             // edges present (63 µs apart on the Bergamo) it never fires.
             if (!triggered_active_) break;
-            if (!wait_eint_edge(1000)) break;
+            if (!wait_eint_edge(1000, scan_trig_rising(scan_cfg_))) break;
             // next-steps-pr-15.md #1 / gh-16 #1: a faulted row must not
             // advance the row counter — that would consume the EINT edge
             // without the row ever displaying. Retry the SAME row on the

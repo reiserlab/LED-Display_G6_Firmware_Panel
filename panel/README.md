@@ -107,10 +107,15 @@ level is made from the **number** of pulses, all of the same width
   and line period. The row is longer than the sum of the table: at range 0 the
   sum + 0.2 µs per lit bank + 0.7 µs per dark bank + 0.07 µs (`0 0 0 16000`
   makes an 18.37 µs row).
+- **Trigger edge:** a Triggered row starts on the falling edge of EINT by
+  default; flag bit 0 of `0x07` selects the rising edge. It is set, stored,
+  erased and read back with the Triggered table and is part of the
+  configuration checksum, so one image serves rigs of either polarity. Gated
+  is lit while EINT is HIGH (not switchable).
 - **Light of a pixel** = unit pulse light × gray level × rows lit per second
   (Persistent and Gated while HIGH: 1000 Hz; One-shot: the controller's frame
   rate; Triggered: trigger rate / 20).
-- **Control:** `ScanConfig {mode, window_ns[4], trig table}` requested on
+- **Control:** `ScanConfig {mode, window_ns[4], trig table, trig edge}` requested on
   core 0 (`scan_config_request()`), applied by core 1 before its next frame. A
   boot starts from the build default and then takes the panel's stored record,
   if one was written with `0x05`.
@@ -126,7 +131,7 @@ level is made from the **number** of pulses, all of the same width
   that outlives firmware updates; action 2 erases it); `0x06` reads back the
   active and stored configuration (page 0), the Triggered table (page 1) and
   the panel identity (page 2: chip id, stored panel-info label, configuration
-  checksum). `0x07` sets the Triggered table. `0x08` stores a panel-info label
+  checksum). `0x07` sets the Triggered table and the trigger edge. `0x08` stores a panel-info label
   (type code, board serial, date). Both are separate stored records.
 - **Limits of the ranges:** a range halves the time past the dead time, in
   whole clock cycles (6.67 ns). Where a unit pulse is already close to the

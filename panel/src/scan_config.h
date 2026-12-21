@@ -43,6 +43,9 @@ struct ScanConfig {
     // Not set: the standard table / 3 (scan_trig_windows()).
     bool     trig_set = false;
     uint16_t trig_ns[Bank::kNumBanks] = {0, 0, 0, 0};
+    // Trigger edge of a Triggered frame: false = falling (HIGH -> LOW), the
+    // default; true = rising. Set with the Triggered table (0x07 flags).
+    bool     trig_rising = false;
 };
 
 // The Triggered windows the scan uses for `s`: its table, or the derived one.
@@ -52,6 +55,22 @@ inline void scan_trig_windows(const ScanConfig &s, uint16_t out[Bank::kNumBanks]
     } else {
         BankStore::derive_trig(s.window_ns, BankStore::kTrigDerivedScale, out);
     }
+}
+
+// The trigger edge the scan uses for `s`: rising only with a table set (the
+// derived table always goes with the falling edge).
+inline bool scan_trig_rising(const ScanConfig &s) { return s.trig_set && s.trig_rising; }
+
+// True if `a` and `b` give the same plane data for every frame: same scan
+// mode, standard table and Triggered windows. The trigger edge is not plane
+// data. (Display::update() skips the rebuild then.)
+inline bool scan_same_planes(const ScanConfig &a, const ScanConfig &b) {
+    if (a.mode != b.mode || a.trig_set != b.trig_set) return false;
+    for (int k = 0; k < Bank::kNumBanks; k++) {
+        if (a.window_ns[k] != b.window_ns[k]) return false;
+        if (a.trig_set && a.trig_ns[k] != b.trig_ns[k]) return false;
+    }
+    return true;
 }
 
 enum class ScanConfigResult : uint8_t { Ok, WindowTooLong, TotalTooLong, QueueFull };

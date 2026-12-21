@@ -27,8 +27,9 @@ extern const uint8_t CMD_PROTOCOL;   // default for outgoing V1; inbound version
 //   V3 (header 0x03/0x83) = everything else — diagnostics, predefined patterns,
 //                           future feature classes
 // V1 firmware (this build) implements COMM_CHECK and all four display modes.
-// Triggered is free-running on the EINT falling edge (panel-fw v1.3.0; see the
-// DisplayMode comment below and constants.h).
+// Triggered is free-running on the EINT trigger edge: falling by default
+// (panel-fw v1.3.0), rising if the Triggered configuration says so (0x07;
+// see the DisplayMode comment below and constants.h).
 enum CommandId: uint8_t {
     // ---- V1 (header byte 0x01 / 0x81) — live SPI display ----
     CMD_ID_COMMS_CHECK              = 0x01,
@@ -36,7 +37,7 @@ enum CommandId: uint8_t {
     // 2-Level (1bpp) display, 50 B pixel + 1 B range payload (scan_logic.h)
     CMD_ID_DISPLAY_GRAY_2             = 0x10,   // Oneshot     — single scan, then idle
     CMD_ID_DISPLAY_GRAY_2_PERSIST     = 0x11,   // Persistent  — continuous refresh until next cmd
-    CMD_ID_DISPLAY_GRAY_2_TRIGGERED   = 0x12,   // Triggered   — one row per EINT falling edge, free-running
+    CMD_ID_DISPLAY_GRAY_2_TRIGGERED   = 0x12,   // Triggered   — one row per EINT trigger edge, free-running
     CMD_ID_DISPLAY_GRAY_2_GATED       = 0x13,   // Gated       — EINT level masks LED output
 
     // 16-Level (4bpp) display, 200 B pixel + 1 B range payload
@@ -126,7 +127,7 @@ extern const size_t PAYLOAD_QUERY_DIAGNOSTIC;    // 3 B: reserved (pads the mess
 extern const size_t PAYLOAD_HOLD_SINGLE_LED;     // 3 B: row, col, hold (10 ms units)
 extern const size_t PAYLOAD_SET_BANK_WINDOWS;    // 11 B: action, mode, 4 x uint16 LE ns, crc8
 extern const size_t PAYLOAD_GET_BANK_WINDOWS;    // 3 B: page, 2 reserved
-extern const size_t PAYLOAD_SET_TRIG_WINDOWS;    // 11 B: action, 0, 4 x uint16 LE ns, crc8
+extern const size_t PAYLOAD_SET_TRIG_WINDOWS;    // 11 B: action, flags (trigger edge), 4 x uint16 LE ns, crc8
 extern const size_t PAYLOAD_SET_PANEL_INFO;      // 11 B: action, 0, type, serial, date, crc8
 extern const size_t MESSAGE_MINIMUM_SIZE;
 
@@ -156,8 +157,9 @@ extern const GrayLevelUMap GRAY_LEVEL_UMAP;
 // V1 display modes. Per g6_01-panel-protocol.md § Display Mode Summary:
 //   0x10 / 0x30 → Oneshot    — single scan, then idle (dark)
 //   0x11 / 0x31 → Persistent — continuous refresh until next command
-//   0x12 / 0x32 → Triggered  — one row × all planes per EINT falling
-//                              edge; free-runs 19->0 and
+//   0x12 / 0x32 → Triggered  — one row × all planes per EINT trigger
+//                              edge (falling, or rising if set with 0x07);
+//                              free-runs 19->0 and
 //                              keeps the row phase across re-streamed frames;
 //                              Triggered window table (bank_store_logic.h)
 //   0x13 / 0x33 → Gated      — Oneshot-style pattern processing; EINT level

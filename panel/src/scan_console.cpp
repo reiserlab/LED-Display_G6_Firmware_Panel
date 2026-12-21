@@ -32,9 +32,10 @@ static void print_scan_config() {
     if (cfg.trig_set) {
         Serial.print("Triggered table (ns at level 15, range 0, set with 0x07):");
         for (int k = 0; k < Bank::kNumBanks; k++) { Serial.print(' '); Serial.print(cfg.trig_ns[k]); }
-        Serial.print("  sum="); Serial.println(Bank::window_total_ns(cfg.trig_ns));
+        Serial.print("  sum="); Serial.print(Bank::window_total_ns(cfg.trig_ns));
+        Serial.println(scan_trig_rising(cfg) ? "  trigger edge: rising" : "  trigger edge: falling");
     } else {
-        Serial.println("Triggered table: not set (standard windows / 3)");
+        Serial.println("Triggered table: not set (standard windows / 3, trigger edge: falling)");
     }
 }
 

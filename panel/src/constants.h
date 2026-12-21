@@ -31,13 +31,16 @@ extern const uint32_t SPI_SPEED;
 // External trigger pin (GP45; Triggered/Gated modes)
 extern const uint8_t EINT_PIN;
 
-// EINT polarity (panel-fw v1.3.0). Triggered (0x12/0x32/0x52/0x62) fires one
-// row per FALLING (HIGH->LOW) edge: its only source is the ScanImage line
-// clock of the 2P rigs, which is LOW during the resonant scanner's turnaround
-// gap — the window the display may light. Gated (0x13/0x33/0x53/0x63) is
-// unchanged: lit while EINT is HIGH. A pull-down keeps a disconnected line
-// dark in both modes. (Until v1.3.0 an EINT_ACTIVE_LOW build flag flipped both
-// modes together; production was rising-edge Triggered.)
+// EINT polarity. Triggered (0x12/0x32/0x52/0x62) fires one row per FALLING
+// (HIGH->LOW) edge by default (panel-fw v1.3.0): its only source is the
+// ScanImage line clock of the 2P rigs, which is LOW during the resonant
+// scanner's turnaround gap — the window the display may light. A rig whose
+// line clock is the other way round sets the rising edge at run time with the
+// Triggered table (0x07 flags, bank_store_logic.h); no build flag. Gated
+// (0x13/0x33/0x53/0x63) is lit while EINT is HIGH. A pull-down keeps a
+// disconnected line dark in both modes and with either edge. (Until v1.3.0 an
+// EINT_ACTIVE_LOW build flag flipped both modes together; production was
+// rising-edge Triggered.)
 //
 // Triggered mode free-runs: one row per edge, wrapping 19->0, forever, with
 // the row phase kept across re-streamed frames (display.cpp, Display::update).

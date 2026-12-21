@@ -27,7 +27,11 @@ struct Slot {
 };
 
 bool check_std(const uint8_t *r, size_t n)  { BankStore::Config c; return BankStore::unpack_record(r, n, c); }
-bool check_trig(const uint8_t *r, size_t n) { uint16_t w[Bank::kNumBanks]; return BankStore::unpack_trig_record(r, n, w); }
+bool check_trig(const uint8_t *r, size_t n) {
+  uint16_t w[Bank::kNumBanks];
+  uint8_t flags;
+  return BankStore::unpack_trig_record(r, n, w, flags);
+}
 bool check_info(const uint8_t *r, size_t n) { BankStore::Info i; return BankStore::unpack_info_record(r, n, i); }
 
 Slot std_slot_  {"/bankwin.bin",   "/bankwin.tmp",   check_std};
@@ -121,6 +125,11 @@ BankStore::Config std_of(const ScanConfig &s) {
 // The Triggered windows the scan uses for `s`: its table, or the derived one.
 void trig_of(const ScanConfig &s, uint16_t out[Bank::kNumBanks]) { scan_trig_windows(s, out); }
 
+// The trigger flags the scan uses for `s`, as page 1 reports them.
+uint8_t trig_flags_active(const ScanConfig &s) {
+  return scan_trig_rising(s) ? BankStore::kTrigRising : 0;
+}
+
 bool apply(const ScanConfig &s) { return scan_config_request(s) == ScanConfigResult::Ok; }
 
 }  // namespace
@@ -134,8 +143,11 @@ void boot_load() {
   ScanConfig cfg;                           // build default
   Config c;
   if (std_slot_.valid && unpack_record(std_slot_.rec, kRecordLen, c)) set_std(cfg, c);
-  if (trig_slot_.valid && unpack_trig_record(trig_slot_.rec, kRecordLen, cfg.trig_ns))
-    cfg.trig_set = true;
+  uint8_t trig_flags = 0;
+  if (trig_slot_.valid && unpack_trig_record(trig_slot_.rec, kRecordLen, cfg.trig_ns, trig_flags)) {
+    cfg.trig_set    = true;
+    cfg.trig_rising = (trig_flags & kTrigRising) != 0;
+  }
   apply(cfg);
 }
 
@@ -158,14 +170,16 @@ bool handle_set(const uint8_t *payload) {
 bool handle_set_trig(const uint8_t *payload) {
   uint8_t action;
   uint16_t w[Bank::kNumBanks] = {0, 0, 0, 0};
-  if (!parse_set_trig(payload, action, w)) return false;
+  uint8_t flags = 0;                          // erase: derived table, falling edge
+  if (!parse_set_trig(payload, action, w, flags)) return false;
   ScanConfig cfg = scan_config_requested();   // keeps mode and standard table
-  cfg.trig_set = (action != kActionErase);
+  cfg.trig_set    = (action != kActionErase);
+  cfg.trig_rising = (flags & kTrigRising) != 0;
   for (int k = 0; k < Bank::kNumBanks; k++) cfg.trig_ns[k] = w[k];
   if (!apply(cfg)) return false;
   if (action != kActionApply) {
     uint8_t rec[kRecordLen];
-    pack_trig_record(w, rec);
+    pack_trig_record(w, flags, rec);
     defer(trig_slot_, action, rec);
   }
   return true;
@@ -203,9 +217,11 @@ bool arm_reply(uint8_t page) {
   } else if (page == kPageTrig) {
     TrigState s;
     s.set          = cfg.trig_set;
+    s.flags        = trig_flags_active(cfg);
     trig_of(cfg, s.active);
     s.applied      = scan_config_applied();
-    s.stored_valid = trig_slot_.valid && unpack_trig_record(trig_slot_.rec, kRecordLen, s.stored);
+    s.stored_valid = trig_slot_.valid &&
+                     unpack_trig_record(trig_slot_.rec, kRecordLen, s.stored, s.stored_flags);
     s.store_failed = trig_slot_.failed;
     pack_trig_reply(s, 0, resp_buf_);
   } else if (page == kPageInfo) {
@@ -217,7 +233,8 @@ bool arm_reply(uint8_t page) {
     trig_of(cfg, trig);
     Config c = std_of(cfg);
     pack_info_reply(id.id, scan_config_applied(), valid, info, info_slot_.failed,
-                    config_crc(c.mode, c.window_ns, cfg.trig_set, trig), 0, resp_buf_);
+                    config_crc(c.mode, c.window_ns, cfg.trig_set, trig, trig_flags_active(cfg)),
+                    0, resp_buf_);
   } else {
     return false;
   }

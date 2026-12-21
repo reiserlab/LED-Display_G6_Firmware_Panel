@@ -435,7 +435,8 @@ static void selftest_handle_serial() {
     if (c == 'T') {
         // V1 Triggered (cmd 0x12) selftest: push an all-on Gray_2 pattern
         // tagged DisplayMode::Triggered. Drive GP45 with a function gen
-        // (square wave) to advance rows: one row per FALLING edge, wrapping
+        // (square wave) to advance rows: one row per FALLING edge (this
+        // build has no SPI ingest, so nothing can set the rising edge), wrapping
         // 19->0 until another pattern (the autocycle, or f/F/...) replaces it.
         Pattern p;
         build_allon_gray2(p, 0, DisplayMode::Triggered);

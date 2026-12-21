@@ -22,7 +22,7 @@ const size_t PAYLOAD_QUERY_DIAGNOSTIC = 3;   // reserved; pads the message to 5 
 const size_t PAYLOAD_HOLD_SINGLE_LED = 3;    // row, col, hold (10 ms units)
 const size_t PAYLOAD_SET_BANK_WINDOWS = 11;  // action, mode, 4 x uint16 LE ns, crc8
 const size_t PAYLOAD_GET_BANK_WINDOWS = 3;   // page, 2 reserved
-const size_t PAYLOAD_SET_TRIG_WINDOWS = 11;  // action, 0, 4 x uint16 LE ns, crc8
+const size_t PAYLOAD_SET_TRIG_WINDOWS = 11;  // action, flags (trigger edge), 4 x uint16 LE ns, crc8
 const size_t PAYLOAD_SET_PANEL_INFO = 11;    // action, 0, type, serial, date, crc8
 const size_t MESSAGE_MINIMUM_SIZE = HEADER_SIZE + PAYLOAD_MINIMUM_SIZE;
 

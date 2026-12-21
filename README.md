@@ -42,11 +42,20 @@ Pin tables: `docs/development/g6_02-led-mapping.md`.
 Since panel-fw v1.3.0 there is one production build. The behavior that was the
 2P line-sync variant (`eintlow_2p`) is now the standard behavior:
 
-- **Triggered fires on the falling edge** of EINT (GP45). Its only source is
-  the ScanImage line clock, which is LOW during the resonant scanner's
-  turnaround gap.
+- **Triggered fires on the falling edge** of EINT (GP45) by default. Its
+  only source is the ScanImage line clock, which is LOW during the resonant
+  scanner's turnaround gap. A rig whose line clock is the other way round sets
+  the **rising edge** at run time: flag bit 0 of the Triggered table command
+  (`0x07`), applied for the session or stored on the panel with the table,
+  read back on `0x06` page 1 and covered by the configuration checksum on
+  page 2. No separate build. A line that stays at one level (a disconnected
+  EINT is pulled LOW) gives no edge and the panel stays dark with either
+  setting. Every `0x07` write sets the edge as well as the table, and a panel
+  that has lost its stored record falls back to the falling edge: on a
+  rising-edge rig the host reads page 1 of every panel before a Triggered
+  display (`bank_store_logic.h`, TRIGGER EDGE).
 - **Triggered** (panel display mode 2: `0x12`/`0x32`/`0x52`/`0x62`) drives one
-  row per falling edge, wrapping 19→0 and running until a non-Triggered pattern
+  row per trigger edge, wrapping 19→0 and running until a non-Triggered pattern
   arrives. A re-streamed frame keeps the row position; an identical re-stream
   costs nothing, but a changed frame is rebuilt between rows (~100–150 µs,
   so 1–2 line edges at 15.8 kHz draw no row). After an error glyph, a
@@ -86,7 +95,7 @@ pixi run platformio run -d panel -e pico_v031      # build v0.3.1
 
 | Env | Build flags | Purpose |
 |---|---|---|
-| `pico_v031` | `PANEL_REV` | Production firmware. Boots in scan mode 0 (one LED type on the whole panel). Triggered free-runs one row per EINT falling edge on the Triggered window table, sized for 2P line sync (see [EINT modes](#eint-trigger-modes)). |
+| `pico_v031` | `PANEL_REV` | Production firmware. Boots in scan mode 0 (one LED type on the whole panel). Triggered free-runs one row per EINT trigger edge (falling, or rising if set with `0x07`) on the Triggered window table, sized for 2P line sync (see [EINT modes](#eint-trigger-modes)). |
 | `pico_v031_spidiag` | `+ SPI_DIAG=1` | Production + SPI/validity-gate **serial diagnostics**. Same SPI ingest — safe to deploy — but per-1000-message `Serial` prints run on core 0 and can cost the occasional frame. |
 | `pico_v031_bcmtest` | `+ STAGE2_SELFTEST=1` | Scan visual self-test (the env keeps its old name). **No SPI ingest — DO NOT DEPLOY** for bench testing; re-flash a production env first. |
 | `pico_v031_bankwin` | `+ PANEL_CONSOLE=1` | LAB-286 bank-window bench build: production SPI ingest plus a USB console (`B0`/`B1` scan mode, `W` window table, `S` frame timing, `X`/`G` messages and frames for a lone panel on USB; see [`panel/README.md`](panel/README.md#scan-and-brightness)). Boots in scan mode 0. A command typed while the arena streams can cost one frame; re-flash production over USB before any ISP session. |
