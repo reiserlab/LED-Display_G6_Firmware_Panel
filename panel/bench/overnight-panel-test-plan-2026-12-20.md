@@ -21,6 +21,11 @@ Panel 3 is the exception: since 22:37 it runs the earlier `range` image (0xF83CB
 section 5r of the report), so A1 flashes it from `range` to `range2`. Until stage B the arena is mixed:
 last byte 255 is full brightness on the 19 tg2 panels and dark on panel 3, last byte 0 the reverse.
 
+**Decisions for this image (Michael, 2026-12-20 late):** "let's start overnight testing" (said in the
+panel dim-scan session; the flash OK is still given in the 10-10 window). Scan mode 0 stays in the
+image and stays hidden: no step tonight sends it. Range bytes 0 to 4 as built. Dead times stay build
+constants. None of this changes the images above.
+
 Reference configuration checksums (page 2), worked out outside the firmware:
 
 | Triggered configuration | v0.5 (7700 9900 16100 11300) | v0.4 (3200 4500 10200 29900) |
@@ -69,9 +74,15 @@ Reference configuration checksums (page 2), worked out outside the firmware:
   2. Send all-off to all panels. Wait 6 s (a panel showing an error glyph ignores display commands for
      3 s and then brings a Persistent frame back). Send all-off again.
   3. Read the sensor (dark level) and one `0x02` reply from every panel.
-  4. If the sensor is not dark or a panel does not answer: repeat 2 and 3 once, then cut the arena's
-     power if your session can switch it. If it cannot, say so before stage C starts: Michael then
-     decides whether the night runs without that fallback.
+  4. If the sensor is not dark or a panel does not answer: repeat 2 and 3 once.
+  5. If that fails too, **tonight there is no power cut** (Michael, 2026-12-20 late: no outlet is
+     named; "I am around for first 45 minutes if there is some power issue"). While he is at the
+     bench, tell him at once: he can pull the supply. Later in the night, send all-off once more as
+     the last display command, write `SHUTDOWN UNVERIFIED` with the sensor reading and the panels
+     that did not answer to the log and the console, and end the run: nothing more is sent. What can
+     then stay lit until someone is at the bench is the last trial frame, a frame inside the supply
+     rule above. The 45 minutes do not cover stages A and B (stage A alone is about 40 minutes): do
+     not hurry them, and run B6 before stage C whether or not he is still there.
 - **Stop rule.** Run the shutdown procedure, log, and end the run if: a panel does not answer twice in
   a row; `queue_drops` or `scan_faults` grows; `errors_shown` grows outside a glyph test; a reboot
   sign; a page 2 checksum is not the one the last command should give; light shows in a step
@@ -116,7 +127,7 @@ A kind that is not allowed is replaced by One-shot trials.
 | B3 | Pages 0 to 2 and `0x02` of all 20 | v0.5 0x5790, v0.4 0x3D29; no stored Triggered table on any panel (page 1 flag bit 1 clear); this `0x02` read is the night's baseline |
 | B4 | Whole-arena references by the sensor, half pattern: Persistent `0x31` level 15 at ranges 0 to 4, level 1 at range 0; One-shot `0x30` level 15 at 400 a second, range 0 | recorded as R(range, level): the references for C3 and C4 (the sensor on panel 3 also sees its neighbors, so the stage A numbers do not apply to whole-arena frames). Ladder within the A3 limits. Lit and even by eye on all 20. Supply current noted if it can be read. |
 | B5 | Transition list, whole arena, 2 s each, no all-off in between: every ordered pair of the allowed kinds (One-shot, Persistent, Triggered, Gated) | each reads its expected value; nothing left lit that should be dark; fields as the rules |
-| B6 | The shutdown procedure from a lit Persistent whole-arena frame, including the power cut if you have one | dark; and you know before the night whether the fallback exists |
+| B6 | The shutdown procedure from a lit Persistent whole-arena frame, as it will run tonight (no power cut: step 5 of the procedure) | dark, all answer |
 
 ## Stage C. Overnight soak (unattended, all 20 panels)
 
