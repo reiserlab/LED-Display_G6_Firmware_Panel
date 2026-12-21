@@ -1,0 +1,80 @@
+-> bench-10-10-v2/logs/dim-range_20261220_run1.csv
+panel 3: image matches the SD card, mode 1, table (7700, 9900, 16100, 11300); counters [(0, 0, 0, 0), (0, 38, 0, 0)]
+F1    0x31 lvl 15 duty 255  7700 9900 16100 11300 VIS       0.846   1.00000 N = N/1.00  gain 32 x 356 ms, 14.7 % FS  +185 mA
+F1    0x31 lvl 12 duty 255  7700 9900 16100 11300 VIS       0.679   0.80262 N = N/1.25  gain 32 x 356 ms, 11.8 % FS  +161 mA
+F1    0x31 lvl  8 duty 255  7700 9900 16100 11300 VIS       0.454   0.53663 N = N/1.86  gain 32 x 712 ms, 15.8 % FS  +130 mA
+F1    0x31 lvl  4 duty 255  7700 9900 16100 11300 VIS      0.2287   0.27033 N = N/3.70  gain 32 x 2847 ms, 31.8 % FS  +105 mA
+F1    0x31 lvl  2 duty 255  7700 9900 16100 11300 VIS      0.1147   0.13558 N = N/7.38  gain 32 x 2847 ms, 15.9 % FS  +83 mA
+F1    0x31 lvl  1 duty 255  7700 9900 16100 11300 VIS     0.05659   0.06689 N = N/14.95  gain 32 x 2847 ms, 7.9 % FS  +76 mA
+     F1 counters, all 20 panels: unchanged
+F2    0x35 lvl 15 duty 255       513 660 1073 753 VIS      0.8394   0.99223 N = N/1.01  x0.992 of expected  gain 32 x 712 ms, 29.2 % FS  +192 mA
+F2    0x35 lvl 12 duty 255       513 660 1073 753 VIS      0.6717   0.79402 N = N/1.26  x1.000 of expected  gain 32 x 712 ms, 23.4 % FS  +167 mA
+F2    0x35 lvl  8 duty 255       513 660 1073 753 VIS      0.4484   0.53007 N = N/1.89  x1.002 of expected  gain 32 x 712 ms, 15.6 % FS  +134 mA
+F2    0x35 lvl  4 duty 255       513 660 1073 753 VIS      0.2248   0.26572 N = N/3.76  x1.004 of expected  gain 32 x 2847 ms, 31.3 % FS  +101 mA
+F2    0x35 lvl  2 duty 255       513 660 1073 753 VIS      0.1126   0.13316 N = N/7.51  x1.007 of expected  gain 32 x 2847 ms, 15.7 % FS  +84 mA
+F2    0x35 lvl  1 duty 255       513 660 1073 753 VIS     0.05643   0.06670 N = N/14.99  x1.008 of expected  gain 32 x 2847 ms, 7.8 % FS  +75 mA
+     F2 level 15 = 0.9922 N
+     F2 counters, all 20 panels: unchanged
+F3v   0x31 lvl 15 duty 255             7700 0 0 0 VIS      0.1709   0.20205 N = N/4.95  gain 32 x 712 ms, 25.1 % FS  +86 mA
+F3b   0x31 lvl 15 duty 255             0 9900 0 0 VIS      0.2069   0.24461 N = N/4.09  gain 32 x 712 ms, 15.2 % FS  +90 mA
+F3g   0x31 lvl 15 duty 255            0 0 16100 0 VIS      0.2319   0.27418 N = N/3.65  gain 32 x 712 ms, 12.9 % FS  +116 mA
+F3y   0x31 lvl 15 duty 255            0 0 0 11300 VIS      0.2314   0.27356 N = N/3.66  gain 32 x 712 ms, 17.4 % FS  +92 mA
+     F3 counters, all 20 panels: unchanged
+F4v   0x35 lvl 15 duty 255              513 0 0 0 VIS      0.1651   0.19521 N = N/5.12  x0.966 of expected  gain 32 x 712 ms, 24.3 % FS  +89 mA
+F4b   0x35 lvl 15 duty 255              0 660 0 0 VIS      0.2054   0.24283 N = N/4.12  x0.993 of expected  gain 32 x 712 ms, 15.2 % FS  +91 mA
+F4g   0x35 lvl 15 duty 255             0 0 1073 0 VIS      0.2349   0.27766 N = N/3.60  x1.013 of expected  gain 32 x 712 ms, 13.0 % FS  +117 mA
+F4y   0x35 lvl 15 duty 255              0 0 0 753 VIS      0.2338   0.27636 N = N/3.62  x1.010 of expected  gain 32 x 712 ms, 17.6 % FS  +95 mA
+     F4 / F3 per LED type: violet 0.9662, blue 0.9927, green 1.0127, yellow 1.0102; sum F3 / N = 0.9944, sum F4 / F2 = 0.9998
+     F4 counters, all 20 panels: unchanged
+F5    0x34 lvl 15 duty 255       513 660 1073 753 VIS      0.1748   0.20659 N = N/4.84  x1.006 of expected  gain 32 x 2847 ms, 24.3 % FS  +132 mA
+F5    0x34 lvl  1 duty 255       513 660 1073 753 VIS     0.01179   0.01394 N = N/71.74  x1.010 of expected  gain 128 x 2847 ms, 6.6 % FS  +107 mA
+F5    0x30 lvl 15 duty 255  7700 9900 16100 11300 VIS      0.1752   0.20709 N = N/4.83  x1.001 of expected  gain 32 x 2847 ms, 24.4 % FS  +131 mA
+F5    0x30 lvl  1 duty 255  7700 9900 16100 11300 VIS     0.01179   0.01393 N = N/71.77  x1.007 of expected  gain 128 x 2847 ms, 6.6 % FS  +110 mA
+F5    0x34 lvl 15 duty 255       513 660 1073 753 VIS      0.3497   0.41340 N = N/2.42  x1.007 of expected  gain 32 x 2847 ms, 48.6 % FS  +168 mA
+F5    0x34 lvl  1 duty 255       513 660 1073 753 VIS     0.02358   0.02788 N = N/35.87  x1.010 of expected  gain 128 x 2847 ms, 13.1 % FS  +122 mA
+F5    0x30 lvl 15 duty 255  7700 9900 16100 11300 VIS      0.3502   0.41397 N = N/2.42  x1.000 of expected  gain 32 x 2847 ms, 48.7 % FS  +166 mA
+F5    0x30 lvl  1 duty 255  7700 9900 16100 11300 VIS     0.02359   0.02788 N = N/35.87  x1.007 of expected  gain 128 x 2847 ms, 13.1 % FS  +121 mA
+     F5 counters, all 20 panels: unchanged
+L1r1  0x35 lvl 15 duty 255        287 347 547 380 VIS      0.4247   0.50197 N = N/1.99  x1.004 of expected  gain 32 x 712 ms, 14.8 % FS  +134 mA  [range 1, target N/2]
+L1r1  0x35 lvl  1 duty 255        287 347 547 380 VIS     0.02851   0.03370 N = N/29.67  x1.007 of expected  gain 32 x 2847 ms, 4.0 % FS  +71 mA
+L2r1v 0x35 lvl 15 duty 255              287 0 0 0 VIS     0.08658   0.10235 N = N/9.77  x1.013 of expected  gain 32 x 2847 ms, 51.0 % FS  +79 mA
+L2r1b 0x35 lvl 15 duty 255              0 347 0 0 VIS      0.1046   0.12359 N = N/8.09  x1.011 of expected  gain 32 x 2847 ms, 30.8 % FS  +80 mA
+L2r1g 0x35 lvl 15 duty 255              0 0 547 0 VIS       0.119   0.14068 N = N/7.11  x1.026 of expected  gain 32 x 2847 ms, 26.3 % FS  +94 mA
+L2r1y 0x35 lvl 15 duty 255              0 0 0 380 VIS      0.1169   0.13818 N = N/7.24  x1.010 of expected  gain 32 x 2847 ms, 35.0 % FS  +81 mA
+     range 1 (287, 347, 547, 380): all types 0.50197 N (target 0.50000, x1.004); per type / F3: violet 0.50655 (x1.013), blue 0.50525 (x1.011), green 0.51308 (x1.026), yellow 0.50512 (x1.010); sum of types / all = 1.006
+     L r1 counters, all 20 panels: unchanged
+L1r2  0x35 lvl 15 duty 255        160 180 280 193 VIS      0.2085   0.24648 N = N/4.06  x0.986 of expected  gain 32 x 2847 ms, 29.0 % FS  +105 mA  [range 2, target N/4]
+L1r2  0x35 lvl  1 duty 255        160 180 280 193 VIS     0.01396   0.01651 N = N/60.58  x1.004 of expected  gain 32 x 2847 ms, 1.9 % FS  +70 mA
+L2r2v 0x35 lvl 15 duty 255              160 0 0 0 VIS     0.04244   0.05017 N = N/19.93  x0.993 of expected  gain 32 x 2847 ms, 25.0 % FS  +74 mA
+L2r2b 0x35 lvl 15 duty 255              0 180 0 0 VIS     0.05068   0.05991 N = N/16.69  x0.980 of expected  gain 32 x 2847 ms, 14.9 % FS  +74 mA
+L2r2g 0x35 lvl 15 duty 255              0 0 280 0 VIS     0.05898   0.06972 N = N/14.34  x1.017 of expected  gain 32 x 2847 ms, 13.0 % FS  +81 mA
+L2r2y 0x35 lvl 15 duty 255              0 0 0 193 VIS     0.05817   0.06876 N = N/14.54  x1.005 of expected  gain 32 x 2847 ms, 17.3 % FS  +74 mA
+     range 2 (160, 180, 280, 193): all types 0.24648 N (target 0.25000, x0.986); per type / F3: violet 0.24831 (x0.993), blue 0.24491 (x0.980), green 0.25429 (x1.017), yellow 0.25136 (x1.005); sum of types / all = 1.008
+     L r2 counters, all 20 panels: unchanged
+L1r3  0x35 lvl 15 duty 255        100 107 153 100 VIS      0.1059   0.12519 N = N/7.99  x1.002 of expected  gain 32 x 2847 ms, 14.7 % FS  +90 mA  [range 3, target N/8]
+L1r3  0x35 lvl  1 duty 255        100 107 153 100 VIS    0.007059   0.00834 N = N/119.85  x1.000 of expected  gain 32 x 2847 ms, 1.0 % FS  +68 mA
+L2r3v 0x35 lvl 15 duty 255              100 0 0 0 VIS     0.02147   0.02538 N = N/39.40  x1.005 of expected  gain 32 x 2847 ms, 12.6 % FS  +71 mA
+L2r3b 0x35 lvl 15 duty 255              0 107 0 0 VIS     0.02683   0.03172 N = N/31.53  x1.037 of expected  gain 32 x 2847 ms, 7.9 % FS  +72 mA
+L2r3g 0x35 lvl 15 duty 255              0 0 153 0 VIS     0.02997   0.03543 N = N/28.23  x1.034 of expected  gain 32 x 2847 ms, 6.6 % FS  +75 mA
+L2r3y 0x35 lvl 15 duty 255              0 0 0 100 VIS     0.02851   0.03370 N = N/29.67  x0.986 of expected  gain 32 x 2847 ms, 8.5 % FS  +71 mA
+     range 3 (100, 107, 153, 100): all types 0.12519 N (target 0.12500, x1.002); per type / F3: violet 0.12562 (x1.005), blue 0.12967 (x1.037), green 0.12922 (x1.034), yellow 0.12321 (x0.986); sum of types / all = 1.008
+     L r3 counters, all 20 panels: unchanged
+R6    0x35 lvl 15 duty  64            73 67 93 60 VIS     0.01401   0.01657 N = N/60.36  x1.011 of expected  gain 128 x 2847 ms, 7.8 % FS  +72 mA  [range 6, target N/61]
+R6    0x35 lvl  1 duty  64            73 67 93 60 VIS   0.0009377   0.00111 N = N/902.21  x1.004 of expected  gain 128 x 2847 ms, 0.5 % FS  +67 mA
+     R6 counters, all 20 panels: unchanged
+F6an  0x31 lvl 15 duty 255  7700 9900 16100 11300 VIS      0.4332   0.51202 N = N/1.95  gain 32 x 712 ms, 15.1 % FS  +126 mA  [static]
+F6an  0x31 lvl 15 duty 255  7700 9900 16100 11300 VIS      0.4317   0.51035 N = N/1.96  gain 32 x 712 ms, 15.0 % FS  +127 mA  [static]
+     F6a static patterns, 0x30 family: 0.43316, 0.43174, mean 0.43245
+F6bn  0x31 two patterns in turn, asked 200 /s: 741 frames in 3.71 s = 200 /s (1 late)  VIS 0.40002  x0.9250 of static mean  21 % FS  counters unchanged
+F6bn  0x31 two patterns in turn, asked 400 /s: 1481 frames in 3.70 s = 400 /s (7 late)  VIS 0.37193  x0.8601 of static mean  19 % FS  counters unchanged
+F6dn  0x30 two patterns in turn, asked 200 /s: 1808 frames in 9.04 s = 200 /s (1 late)  VIS 0.090737  x1.0141 of rate x static mean  50 % FS  counters unchanged
+F6dn  0x30 two patterns in turn, asked 400 /s: 3616 frames in 9.04 s = 400 /s (6 late)  VIS 0.1801  x1.0064 of rate x static mean  25 % FS  counters unchanged
+F6ad  0x35 lvl 15 duty 255       513 660 1073 753 VIS       0.432   0.51061 N = N/1.96  gain 32 x 712 ms, 15.0 % FS  +130 mA  [static]
+F6ad  0x35 lvl 15 duty 255       513 660 1073 753 VIS      0.4306   0.50901 N = N/1.96  gain 32 x 712 ms, 15.0 % FS  +130 mA  [static]
+     F6a static patterns, 0x34 family: 0.43196, 0.43061, mean 0.43129
+F6cd  0x35 two patterns in turn, asked 200 /s: 741 frames in 3.71 s = 200 /s (0 late)  VIS 0.3719  x0.8623 of static mean  19 % FS  counters unchanged
+F6cd  0x35 two patterns in turn, asked 400 /s: 1481 frames in 3.70 s = 400 /s (6 late)  VIS 0.31572  x0.7321 of static mean  16 % FS  counters unchanged
+F6dd  0x34 two patterns in turn, asked 200 /s: 1808 frames in 9.04 s = 200 /s (0 late)  VIS 0.090449  x1.0136 of rate x static mean  50 % FS  counters unchanged
+F6dd  0x34 two patterns in turn, asked 400 /s: 3616 frames in 9.04 s = 400 /s (1 late)  VIS 0.17946  x1.0055 of rate x static mean  25 % FS  counters unchanged
+     F6 counters, all 20 panels: unchanged
+panel 3: dim table (53, 40, 53, 33), scan mode 1, table (7700, 9900, 16100, 11300); display stopped

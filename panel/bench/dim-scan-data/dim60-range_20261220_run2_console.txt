@@ -1,0 +1,56 @@
+-> bench-10-10-v2/logs/dim60-range_20261220_run2.csv
+panel 3: image matches the SD card, mode 1, table (7700, 9900, 16100, 11300); counters [(0, 0, 0, 0), (0, 1, 0, 0), (0, 38, 0, 0)]
+F1    0x31 lvl 15 duty 255  7700 9900 16100 11300 VIS      0.8398   1.00000 N = N/1.00  gain 32 x 356 ms, 14.6 % FS  +181 mA
+F1    0x31 lvl 12 duty 255  7700 9900 16100 11300 VIS       0.674   0.80263 N = N/1.25  gain 32 x 356 ms, 11.7 % FS  +158 mA
+F1    0x31 lvl  8 duty 255  7700 9900 16100 11300 VIS      0.4509   0.53692 N = N/1.86  gain 32 x 712 ms, 15.7 % FS  +127 mA
+F1    0x31 lvl  4 duty 255  7700 9900 16100 11300 VIS      0.2274   0.27075 N = N/3.69  gain 32 x 2847 ms, 31.6 % FS  +95 mA
+F1    0x31 lvl  2 duty 255  7700 9900 16100 11300 VIS      0.1141   0.13590 N = N/7.36  gain 32 x 2847 ms, 15.9 % FS  +80 mA
+F1    0x31 lvl  1 duty 255  7700 9900 16100 11300 VIS     0.05642   0.06718 N = N/14.88  gain 32 x 2847 ms, 7.8 % FS  +72 mA
+     F1 counters, all 20 panels: unchanged
+F2    0x35 lvl 15 duty 255       533 660 1060 747 VIS       0.838   0.99791 N = N/1.00  x0.998 of expected  gain 32 x 712 ms, 29.1 % FS  +187 mA
+F2    0x35 lvl 12 duty 255       533 660 1060 747 VIS      0.6707   0.79864 N = N/1.25  x1.000 of expected  gain 32 x 712 ms, 23.3 % FS  +162 mA
+F2    0x35 lvl  8 duty 255       533 660 1060 747 VIS      0.4478   0.53326 N = N/1.88  x1.002 of expected  gain 32 x 712 ms, 15.6 % FS  +130 mA
+F2    0x35 lvl  4 duty 255       533 660 1060 747 VIS      0.2245   0.26731 N = N/3.74  x1.005 of expected  gain 32 x 2847 ms, 31.2 % FS  +97 mA
+F2    0x35 lvl  2 duty 255       533 660 1060 747 VIS      0.1126   0.13405 N = N/7.46  x1.007 of expected  gain 32 x 2847 ms, 15.6 % FS  +79 mA
+F2    0x35 lvl  1 duty 255       533 660 1060 747 VIS     0.05644   0.06721 N = N/14.88  x1.010 of expected  gain 32 x 2847 ms, 7.8 % FS  +71 mA
+     F2 level 15 = 0.9979 N
+     F2 counters, all 20 panels: unchanged
+F3v   0x31 lvl 15 duty 255             7700 0 0 0 VIS      0.1715   0.20427 N = N/4.90  gain 32 x 712 ms, 25.2 % FS  +83 mA
+F3b   0x31 lvl 15 duty 255             0 9900 0 0 VIS      0.2073   0.24684 N = N/4.05  gain 32 x 712 ms, 15.3 % FS  +86 mA
+F3g   0x31 lvl 15 duty 255            0 0 16100 0 VIS      0.2293   0.27300 N = N/3.66  gain 32 x 712 ms, 12.7 % FS  +113 mA
+F3y   0x31 lvl 15 duty 255            0 0 0 11300 VIS      0.2306   0.27462 N = N/3.64  gain 32 x 712 ms, 17.4 % FS  +90 mA
+     F3 counters, all 20 panels: unchanged
+F4v   0x35 lvl 15 duty 255              533 0 0 0 VIS      0.1725   0.20542 N = N/4.87  x1.006 of expected  gain 32 x 712 ms, 25.3 % FS  +86 mA
+F4b   0x35 lvl 15 duty 255              0 660 0 0 VIS      0.2058   0.24508 N = N/4.08  x0.993 of expected  gain 32 x 712 ms, 15.2 % FS  +87 mA
+F4g   0x35 lvl 15 duty 255             0 0 1060 0 VIS      0.2292   0.27293 N = N/3.66  x1.000 of expected  gain 32 x 712 ms, 12.7 % FS  +114 mA
+F4y   0x35 lvl 15 duty 255              0 0 0 747 VIS       0.231   0.27505 N = N/3.64  x1.002 of expected  gain 32 x 712 ms, 17.4 % FS  +90 mA
+     F4 / F3 per LED type: violet 1.0056, blue 0.9929, green 0.9997, yellow 1.0016; sum F3 / N = 0.9987, sum F4 / F2 = 1.0006
+     F4 counters, all 20 panels: unchanged
+F5    0x34 lvl 15 duty 255       533 660 1060 747 VIS      0.1743   0.20761 N = N/4.82  x1.005 of expected  gain 32 x 2847 ms, 24.3 % FS  +128 mA
+F5    0x34 lvl  1 duty 255       533 660 1060 747 VIS     0.01178   0.01403 N = N/71.28  x1.009 of expected  gain 128 x 2847 ms, 6.6 % FS  +103 mA
+F5    0x30 lvl 15 duty 255  7700 9900 16100 11300 VIS      0.1745   0.20775 N = N/4.81  x1.004 of expected  gain 32 x 2847 ms, 24.3 % FS  +126 mA
+F5    0x30 lvl  1 duty 255  7700 9900 16100 11300 VIS      0.0118   0.01405 N = N/71.16  x1.011 of expected  gain 128 x 2847 ms, 6.6 % FS  +104 mA
+F5    0x34 lvl 15 duty 255       533 660 1060 747 VIS       0.347   0.41317 N = N/2.42  x1.001 of expected  gain 32 x 2847 ms, 48.2 % FS  +170 mA
+F5    0x34 lvl  1 duty 255       533 660 1060 747 VIS     0.02341   0.02788 N = N/35.87  x1.002 of expected  gain 128 x 2847 ms, 13.0 % FS  +117 mA
+panel 3: dim table (53, 40, 53, 33), scan mode 1, table (7700, 9900, 16100, 11300); display stopped
+Traceback (most recent call last):
+  File "/Users/reiserm/Documents/GitHub/LED-Display_G6_Firmware_Arena/.claude/worktrees/panel-trig-identity/bench-10-10-v2/dim_range.py", line 304, in <module>
+    main()
+    ~~~~^^
+  File "/Users/reiserm/Documents/GitHub/LED-Display_G6_Firmware_Arena/.claude/worktrees/panel-trig-identity/bench-10-10-v2/dim_range.py", line 241, in main
+    point("F5", fam, lv, dmode=0, hz=hz, expect=ref[lv] * hz / PERSIST_SCANS)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/reiserm/Documents/GitHub/LED-Display_G6_Firmware_Arena/.claude/worktrees/panel-trig-identity/bench-10-10-v2/dim_range.py", line 131, in point
+    r = rig.point(show, settle=0.3)
+  File "/Users/reiserm/Documents/GitHub/LED-Display_G6_Firmware_Arena/.claude/worktrees/panel-trig-identity/bench-10-10-v2/light_tests.py", line 161, in point
+    dark, dark_ma = self.read(), self.imon()
+                    ~~~~~~~~~^^
+  File "/Users/reiserm/Documents/GitHub/LED-Display_G6_Firmware_Arena/.claude/worktrees/panel-trig-identity/bench-10-10-v2/light_tests.py", line 89, in read
+    r = self.s.read(timeout=3.0 + self.s.frame_ms / 1000.0)
+  File "/Users/reiserm/Documents/GitHub/LED-Display_G6_Firmware_Arena/.claude/worktrees/panel-trig-identity/tests/qwiic_sensors.py", line 426, in read
+    return self.collect(timeout)
+           ~~~~~~~~~~~~^^^^^^^^^
+  File "/Users/reiserm/Documents/GitHub/LED-Display_G6_Firmware_Arena/.claude/worktrees/panel-trig-identity/tests/qwiic_sensors.py", line 408, in collect
+    time.sleep(remaining)
+    ~~~~~~~~~~^^^^^^^^^^^
+KeyboardInterrupt

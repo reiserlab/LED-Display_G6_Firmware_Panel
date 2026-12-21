@@ -1,0 +1,27 @@
+counters at the start (drops, errors shown, frames skipped, scan faults): 1:(0, 0, 0, 0) 2:(0, 0, 0, 0) 3:(0, 0, 0, 0) 4:(0, 0, 0, 0) 5:(0, 0, 0, 0) 6:(0, 0, 0, 0) 7:(0, 0, 0, 0) 8:(0, 0, 0, 0) 9:(0, 0, 0, 0) 10:(0, 0, 0, 0) 11:(0, 0, 0, 0) 12:(0, 0, 0, 0) 13:(0, 0, 0, 0) 14:(0, 0, 0, 0) 15:(0, 0, 0, 0) 16:(0, 0, 0, 0) 17:(0, 0, 0, 0) 18:(0, 0, 0, 0) 19:(0, 0, 0, 0) 20:(0, 0, 0, 0)
+VIEW 1: normal level 1, still, Persistent (reference)   [20:20:27]
+     held 31 s; counters unchanged
+VIEW 2: dim level 15, still, Persistent   [20:20:58]
+     held 30 s; counters unchanged
+VIEW 3: dim level 1, still, Persistent   [20:21:28]
+     held 33 s; counters unchanged
+VIEW 4: dim level 15, duty 53, still, Persistent   [20:22:01]
+     held 24 s; counters unchanged
+VIEW 5: dim level 15, same frame 200 /s, One-shot 200 Hz   [20:22:26]
+     held 74 s, 14760 frames = 200 /s, 1 late; counters unchanged
+VIEW 6: normal level 1 grating moving, 200 frames/s, Persistent   [20:23:39]
+     held 18 s, 3600 frames = 200 /s, 0 late; counters unchanged
+VIEW 7: dim level 15 grating moving, 200 frames/s, Persistent   [20:23:58]
+     held 21 s, 4160 frames = 200 /s, 1 late; counters unchanged
+VIEW 8: normal level 1 grating moving, 200 frames/s, One-shot 200 Hz   [20:24:19]
+     held 31 s, 6240 frames = 200 /s, 1 late; counters unchanged
+VIEW 9: dim level 15 grating moving, 200 frames/s, One-shot 200 Hz   [20:24:50]
+     held 38 s, 7520 frames = 200 /s, 0 late; counters unchanged
+VIEW 10: counted scan, full-brightness table (533, 660, 1060, 747), level 15, still, panel 5 only, Persistent   [20:25:28]
+     held 82 s; counters unchanged
+VIEW 11: counted scan, full-brightness table, grating moving, 200 frames/s, panel 5 only, Persistent   [20:26:50]
+     held 11 s, 2200 frames = 200 /s, 0 late; counters unchanged
+VIEW 12: normal level 15 grating moving, 200 frames/s, panel 5 only, Persistent (compare with 11)   [20:27:01]
+     held 53 s, 10560 frames = 200 /s, 0 late; counters unchanged
+END OF VIEWS
+display stopped; dim table (53, 40, 53, 33) on panels [5]

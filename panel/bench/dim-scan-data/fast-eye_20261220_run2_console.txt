@@ -1,0 +1,8 @@
+counters at the start (drops, errors shown, frames skipped, scan faults): 1:(0, 0, 0, 0) 2:(0, 0, 0, 0) 3:(0, 0, 0, 0) 4:(0, 0, 0, 0) 5:(0, 0, 0, 0) 6:(0, 0, 0, 0) 7:(0, 0, 0, 0) 8:(0, 0, 0, 0) 9:(0, 0, 0, 0) 10:(0, 0, 0, 0) 11:(0, 0, 0, 0) 12:(0, 0, 0, 0) 13:(0, 0, 0, 0) 14:(0, 0, 0, 0) 15:(0, 0, 0, 0) 16:(0, 0, 0, 0) 17:(0, 0, 0, 0) 18:(0, 0, 0, 0) 19:(0, 0, 0, 0) 20:(0, 0, 0, 0)
+dim table (33, 33, 33, 33) set on panels 1..10
+VIEW 13: dim level 1, same frame 200 /s, One-shot 200 Hz (dimmest still frame)   [20:28:10]
+     held 133 s, 26560 frames = 200 /s, 0 late; counters unchanged
+VIEW 14: dim level 1 grating moving, 200 frames/s, One-shot 200 Hz (dimmest moving)   [20:30:23]
+     held 196 s, 39160 frames = 200 /s, 3 late; counters unchanged
+END OF VIEWS
+display stopped; dim table (53, 40, 53, 33) on panels [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
