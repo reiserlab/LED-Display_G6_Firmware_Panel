@@ -190,6 +190,123 @@ void test_faces_are_distinct() {
   TEST_ASSERT_TRUE_MESSAGE(differ, "success and failure faces must differ");
 }
 
+// --- Indicator hand-over to the scan core ------------------------------------
+
+static uint16_t req(uint8_t gen, uint8_t code) { return Isp::indicator_request(gen, code); }
+
+void test_indicator_waits_then_draws_once() {
+  Isp::IndicatorLatch s;
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(0, Isp::kIndNone), 0));  // nothing asked
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 3), 1000));           // first seen
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 3), 1000 + Isp::kIndicatorDelayUs - 1));
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(1, 3), 1000 + Isp::kIndicatorDelayUs));
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 3), 5000));           // drawn once
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 3), 900000));
+}
+
+void test_indicator_change_restarts_the_wait() {
+  Isp::IndicatorLatch s;
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 3), 0));
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 4), 500));            // changed while waiting
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 4), 700));            // 200 us after the change
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(1, 4), 500 + Isp::kIndicatorDelayUs));
+  // Only the latest request was drawn; 3 never was.
+  TEST_ASSERT_EQUAL_UINT16(req(1, 4), s.shown);
+}
+
+void test_indicator_new_session_redraws_same_count() {
+  Isp::IndicatorLatch s;
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 0), 0));
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(1, 0), Isp::kIndicatorDelayUs));
+  // ISP_ENTER raises the generation and posts nothing: the old request stays.
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 0), 10000));
+  // The first bar of the new session (0 columns again) is a new request.
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(2, 0), 20000));
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(2, 0), 20000 + Isp::kIndicatorDelayUs));
+}
+
+void test_indicator_enter_does_not_cancel_a_waiting_smiley() {
+  // Boot smiley posted, a verify-only session starts inside the wait: ENTER
+  // only raises the generation, so the request the scan core reads is still
+  // the smiley and it is drawn.
+  Isp::IndicatorLatch s;
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(0, Isp::kIndSmiley), 0));
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(0, Isp::kIndSmiley), Isp::kIndicatorDelayUs));
+}
+
+void test_indicator_new_session_with_the_reset_never_seen() {
+  // The scan core was busy between ISP_ENTER and the first page: it sees the
+  // old bar of 0 columns and then the new session's bar of 0 columns, never
+  // the "none" in between. The generation makes the second one a new request.
+  Isp::IndicatorLatch s;
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 0), 0));
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(1, 0), Isp::kIndicatorDelayUs));
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(2, 0), 50000));
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(2, 0), 50000 + Isp::kIndicatorDelayUs));
+}
+
+void test_indicator_none_withdraws_a_waiting_request() {
+  Isp::IndicatorLatch s;
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 7), 0));
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(2, Isp::kIndNone), 100));
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(2, Isp::kIndNone), 100 + 2 * Isp::kIndicatorDelayUs));
+}
+
+void test_indicator_host_frame_during_the_wait_wins() {
+  // A bar is waiting; an all-off frame from the host is taken from the queue.
+  // The bar must not be drawn over it afterwards.
+  Isp::IndicatorLatch s;
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 9), 0));
+  Isp::indicator_withdraw(s, req(1, 9));                               // host frame taken
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 9), Isp::kIndicatorDelayUs));
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 9), 100 * Isp::kIndicatorDelayUs));
+  // A later request is drawn as usual.
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 10), 200000));
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(1, 10), 200000 + Isp::kIndicatorDelayUs));
+}
+
+void test_indicator_posted_after_the_queue_look_is_kept() {
+  // The scan core reads the request (bar of 9), then takes an older host
+  // frame from the queue; meanwhile the SPI core posts a bar of 10. Only the
+  // request read before the look is withdrawn; the newer one is drawn.
+  Isp::IndicatorLatch s;
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 9), 0));
+  Isp::indicator_withdraw(s, req(1, 9));                               // snapshot before the look
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 10), 1000));          // posted during the look
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(1, 10), 1000 + Isp::kIndicatorDelayUs));
+}
+
+void test_indicator_host_frame_before_the_first_look_wins() {
+  // The smiley was posted, then a host frame arrived, and the scan core sees
+  // both in the same pass: the host frame is taken, the smiley withdrawn.
+  Isp::IndicatorLatch s;
+  Isp::indicator_withdraw(s, req(0, Isp::kIndSmiley));
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(0, Isp::kIndSmiley), 0));
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(0, Isp::kIndSmiley), 10 * Isp::kIndicatorDelayUs));
+}
+
+void test_indicator_timer_wrap() {
+  Isp::IndicatorLatch s;
+  const uint32_t t0 = 0xFFFFFF00u;                                     // 256 us before the wrap
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 5), t0));
+  TEST_ASSERT_FALSE(Isp::indicator_due(s, req(1, 5), t0 + 300));       // past the wrap, too early
+  TEST_ASSERT_TRUE(Isp::indicator_due(s, req(1, 5), t0 + Isp::kIndicatorDelayUs));
+}
+
+void test_indicator_codes() {
+  TEST_ASSERT_TRUE(Isp::kIndSmiley > PANEL_SIZE);
+  TEST_ASSERT_TRUE(Isp::kIndSad > PANEL_SIZE);
+  TEST_ASSERT_TRUE(Isp::kIndNone > PANEL_SIZE);
+  TEST_ASSERT_TRUE(Isp::kIndSmiley != Isp::kIndSad);
+  TEST_ASSERT_TRUE(Isp::kIndSad != Isp::kIndNone);
+  TEST_ASSERT_TRUE(Isp::kIndSmiley != Isp::kIndNone);
+  TEST_ASSERT_EQUAL_UINT8(17, Isp::indicator_code(req(200, 17)));
+  TEST_ASSERT_TRUE(req(1, 0) != req(2, 0));
+  // The latch starts at the request the firmware starts with.
+  Isp::IndicatorLatch s;
+  TEST_ASSERT_EQUAL_UINT16(req(0, Isp::kIndNone), s.shown);
+}
+
 void test_bar_rows_inside_panel() {
   TEST_ASSERT_TRUE(0 <= kBarRowFirst);
   TEST_ASSERT_TRUE(kBarRowFirst <= kBarRowLast);
@@ -216,5 +333,16 @@ int main(int, char **) {
   RUN_TEST(test_sad_smiley_well_formed);
   RUN_TEST(test_faces_are_distinct);
   RUN_TEST(test_bar_rows_inside_panel);
+  RUN_TEST(test_indicator_waits_then_draws_once);
+  RUN_TEST(test_indicator_change_restarts_the_wait);
+  RUN_TEST(test_indicator_new_session_redraws_same_count);
+  RUN_TEST(test_indicator_new_session_with_the_reset_never_seen);
+  RUN_TEST(test_indicator_none_withdraws_a_waiting_request);
+  RUN_TEST(test_indicator_host_frame_during_the_wait_wins);
+  RUN_TEST(test_indicator_enter_does_not_cancel_a_waiting_smiley);
+  RUN_TEST(test_indicator_posted_after_the_queue_look_is_kept);
+  RUN_TEST(test_indicator_host_frame_before_the_first_look_wins);
+  RUN_TEST(test_indicator_timer_wrap);
+  RUN_TEST(test_indicator_codes);
   return UNITY_END();
 }

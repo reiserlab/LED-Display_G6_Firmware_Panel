@@ -7,6 +7,9 @@
 #include "scan_config.h"
 #include "bank_store_logic.h"
 #include "protocol.h"
+#if FRAME_FAST_PATH
+#include "isp.h"
+#endif
 #include <hardware/pio.h>
 #include <hardware/gpio.h>
 #include <hardware/sync.h>
@@ -282,6 +285,11 @@ void Display::update() {
         // mutate pat_/have_pattern_. The saved snapshot is what we restore.
         Pattern discarded;
         while (queue_try_remove(&display_queue_, &discarded)) { /* drop */ }
+#if FRAME_FAST_PATH
+        // The ISP indicator (below) is dropped with them, as its queued
+        // frames were before it moved to this core.
+        Isp::indicator_withdraw(Isp::indicator_snapshot());
+#endif
         // Also drain any redundant error-raises that arrived during the
         // window (rate-limit should prevent this, but be defensive).
         uint32_t dropped_slot;
@@ -310,11 +318,28 @@ void Display::update() {
     // one pending pattern; if it does (controller over-pushing or scan loop
     // stalling), keep only the most recent. Older frames are accounted for in
     // frames_skipped_ and surfaced in the serial heartbeat.
+#if FRAME_FAST_PATH
+    // Read before the queue: a request posted after this look is newer than
+    // anything the drain below can return (isp_logic.h, "Indicator hand-over").
+    const uint16_t ind_before = Isp::indicator_snapshot();
+#endif
     Pattern latest;
     int pops = 0;
     while (queue_try_remove(&display_queue_, &latest)) {
         pops++;
     }
+#if FRAME_FAST_PATH
+    // ISP progress bar and faces (isp.h): the SPI core posts a request and
+    // the frame is made here, a little later, so that core's page receipt
+    // does not wait for it. A frame from the queue is newer content and
+    // withdraws a waiting request; otherwise a due indicator is taken as
+    // if it had come from the queue.
+    if (pops > 0) {
+        Isp::indicator_withdraw(ind_before);
+    } else if (Isp::indicator_poll(latest)) {
+        pops = 1;
+    }
+#endif
     if (pops > 0) {
 #if FRAME_FAST_PATH
         // The queue is looked at during the idle part of a period now, so a

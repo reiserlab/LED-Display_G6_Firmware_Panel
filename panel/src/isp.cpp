@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <string.h>
+#include <atomic>
 #include <hardware/watchdog.h>
 #include <hardware/regs/addressmap.h>  // XIP_BASE
 #include <pico/time.h>
@@ -15,7 +16,8 @@
 
 // Display queue (core 0 -> core 1), owned by main.cpp. The ISP receiver pushes
 // Persistent progress/indicator Patterns into it exactly like Messenger does;
-// Display::update()'s drain-to-latest keeps it shallow.
+// Display::update()'s drain-to-latest keeps it shallow. (Not in FRAME_FAST_PATH
+// builds: there the scan core makes the indicator frames, see below.)
 extern queue_t display_queue;
 
 namespace {
@@ -35,6 +37,24 @@ const char kFlashedFlag[] = "/just_flashed";          // marker: OTA staged, boo
 
 uint8_t bar_cols_shown_ = 0xFF;   // last pushed fill (0xFF = none this session)
 
+#if FRAME_FAST_PATH
+// The SPI core posts what the indicator should show; the scan core makes the
+// frame (isp_logic.h, "Indicator hand-over"). One word, written by core 0 and
+// read by core 1; only the latest value matters.
+std::atomic<uint16_t> indicator_request_{indicator_request(0, kIndNone)};
+uint8_t indicator_generation_ = 0;   // core 0 only; raised by ISP_ENTER
+
+void post_indicator(uint8_t code) {
+  indicator_request_.store(indicator_request(indicator_generation_, code),
+                           std::memory_order_relaxed);
+}
+void push_glyph(const char *const rows[PANEL_SIZE]) {
+  post_indicator((rows == kSadSmiley) ? kIndSad : kIndSmiley);
+}
+void push_progress(uint8_t cols) {
+  post_indicator((cols > PANEL_SIZE) ? (uint8_t)PANEL_SIZE : cols);
+}
+#else
 // Push a Persistent Gray_2 frame rendered from a 20-row '.'/'#' glyph
 // (isp_logic.h). Drop-on-full is fine (Display drains to latest).
 void push_glyph(const char *const rows[PANEL_SIZE]) {
@@ -61,6 +81,7 @@ void push_progress(uint8_t cols) {
       pat.matrix()(r, c) = 1;
   queue_try_add(&display_queue, &pat);  // drop-on-full is fine (drain-to-latest)
 }
+#endif
 
 // Push a bar frame only when the lit-column count changed. All bar segments
 // (upload, verify, commit) share this throttle via bar_cols_shown_.
@@ -243,6 +264,9 @@ void handle(Message &msg) {
       image_len_ = 0;
       bar_cols_shown_ = 0xFF;   // new session: first WRITE_PAGE pushes a fresh bar
                                 // (no push here — the ENTER reply window is tight)
+#if FRAME_FAST_PATH
+      indicator_generation_++;         // the first bar of this session is a new request
+#endif
       uint8_t p[17];
       memcpy(p, &nonce_, 4);
       uint32_t fs = kStageMax;  memcpy(p + 4, &fs, 4);
@@ -361,6 +385,42 @@ void boot_indicator_check() {
   // cycles until the panel is actually used.
   push_glyph(kSmiley);
 }
+
+#if FRAME_FAST_PATH
+// Core 1 only (Display::update()); the latch is never touched by core 0.
+static IndicatorLatch indicator_latch_;
+
+bool indicator_poll(Pattern &out) {
+  const uint16_t req = indicator_request_.load(std::memory_order_relaxed);
+  if (req == indicator_latch_.shown) { indicator_latch_.seen = req; return false; }
+  if (!indicator_due(indicator_latch_, req, time_us_32())) return false;
+  // The frame for the request: Persistent Gray_2, a face or a bar.
+  const uint8_t code = indicator_code(req);
+  out.set_gray_level(GrayLevel::Gray_2);
+  out.set_duty_cycle(kIndicatorDuty);
+  out.set_mode(DisplayMode::Persistent);
+  out.matrix().setZero();
+  if (code == kIndSad || code == kIndSmiley) {
+    const char *const *rows = (code == kIndSad) ? kSadSmiley : kSmiley;
+    for (int r = 0; r < PANEL_SIZE; ++r)
+      for (int c = 0; c < PANEL_SIZE; ++c)
+        if (rows[r][c] == '#') out.matrix()(r, c) = 1;
+  } else {
+    for (int r = kBarRowFirst; r <= kBarRowLast; ++r)
+      for (int c = 0; c < code && c < PANEL_SIZE; ++c)
+        out.matrix()(r, c) = 1;
+  }
+  return true;
+}
+
+uint16_t indicator_snapshot() {
+  return indicator_request_.load(std::memory_order_relaxed);
+}
+
+void indicator_withdraw(uint16_t snapshot) {
+  Isp::indicator_withdraw(indicator_latch_, snapshot);
+}
+#endif
 
 bool fs_mount(bool allow_format) {
   if (fs_ready_) return true;
