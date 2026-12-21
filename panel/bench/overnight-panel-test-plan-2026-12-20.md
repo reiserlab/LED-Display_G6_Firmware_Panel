@@ -17,6 +17,9 @@ that flashes; this plan is not that OK. Step details and expected numbers for st
 `range-scan-bench-request-2026-12-20.md` (RG0 to RG21); "what changed for your scripts" there applies
 to every stage. Way back: the tg2 images now on the arena (v0.5 `bankon-v05-dim60-tg2.bin` 0xB5C0EF67,
 v0.4 `bankon-v04-dim60-tg2.bin` 0xE7E540DA); confirm each panel's image by CRC before its flash.
+Panel 3 is the exception: since 22:37 it runs the earlier `range` image (0xF83CB649, measured in
+section 5r of the report), so A1 flashes it from `range` to `range2`. Until stage B the arena is mixed:
+last byte 255 is full brightness on the 19 tg2 panels and dark on panel 3, last byte 0 the reverse.
 
 Reference configuration checksums (page 2), worked out outside the firmware:
 
