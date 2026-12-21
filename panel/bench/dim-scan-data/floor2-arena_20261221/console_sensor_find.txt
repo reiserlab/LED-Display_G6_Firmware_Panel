@@ -1,0 +1,21 @@
+panel  1  VIS   0.001813  net     661  gain 128
+panel  2  VIS  0.0006788  net     247  gain 128
+panel  3  VIS   0.002604  net     949  gain 128
+panel  4  VIS   0.002936  net    1070  gain 128
+panel  5  VIS    0.01073  net    3908  gain 128
+panel  6  VIS      0.144  net   13115  gain 32
+panel  7  VIS    0.05806  net   21157  gain 128
+panel  8  VIS   0.003674  net    1339  gain 128
+panel  9  VIS   0.003513  net    1280  gain 128
+panel 10  VIS   0.003257  net    1187  gain 128
+panel 11  VIS  0.0004336  net     158  gain 128
+panel 12  VIS  0.0002525  net      92  gain 128
+panel 13  VIS   0.001312  net     478  gain 128
+panel 14  VIS   0.001594  net     581  gain 128
+panel 15  VIS    0.03269  net   11911  gain 128
+panel 16  VIS     0.1386  net   12629  gain 32
+panel 17  VIS    0.02424  net    8833  gain 128
+panel 18  VIS   0.001511  net     551  gain 128
+panel 19  VIS   0.001271  net     463  gain 128
+panel 20  VIS   0.001006  net     367  gain 128
+brightest: panel 6 (0.144); next: panel 16 (0.1386, 96.3 %)
