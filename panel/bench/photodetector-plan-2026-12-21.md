@@ -57,41 +57,42 @@ electrical trigger is the time zero, and the Triggered table can be any table th
 - **Log for every condition:** command, table, flags, range, level, frame, trigger rate and duty,
   scope range and sample rate, detector setting, number of records taken and lost, file name.
 
-Two kinds of acquisition:
+Two kinds of acquisition (as agreed with the 10-10 session, 10:00; the AD3 scope holds 32,768
+samples a channel and re-arms about 130 times a second, about 30 MHz with the BNC adapter):
 
-- **Shape and area (parts B and D), trigger 2 kHz.** Each trigger lights the next of the 20 rows,
-  and the rows are at different distances from the detector, so two conditions can be compared only
-  if both saw the same rows. Either (a) the scope triggers once per 20 lines (a second AD3 output at
-  a 20th of the trigger rate, its phase stepped until the record shows the brightest row): 200
-  records, all of one row; or (b) the scope triggers on every line: 2000 records. Say which. With
-  (a), check at the end of each condition that the record still shows the same row; a change is a
-  result (an edge was missed or counted twice). Record length: 2 µs before the edge to the end of
-  the row plus 20 %.
-- **Timing (part C).** Records as long as the scope buffer allows at 25 MS/s or more, so that one
-  record holds several **consecutive** lines; the scope triggers on the trigger line, not on the
-  light, and dark records are kept. **Keep every record** (about 60 MB per 5000 lines at 25 MS/s).
-  5000 lines for C1 and C2, 2000 for the others.
+- **Shape and area (parts B and D): trigger 100 Hz, every line recorded.** Each trigger lights the
+  next of the 20 rows, and the rows are at different distances from the detector, so two conditions
+  can be compared only if both saw the same rows. The AD3 output emits a counted burst of exactly
+  2000 edges at 100 Hz, 25 % HIGH (slower than the scope re-arms), and the scope must return 2000
+  records: every row is then in the set exactly 100 times. Edges sent and records got are logged; a
+  difference voids the condition. Record: 125 MS/s, from 2 µs before the edge, 60 µs long. Fallback
+  if 100 Hz does not work: 50 Hz, or 2 kHz with 2000 records taken at random (areas then carry
+  about 5 % of sampling noise).
+- **Timing (part C): several consecutive lines in one record.** 25 MS/s, 32,768 samples (1.31 ms:
+  10 lines at 8 kHz, 41 at 32 kHz), the scope triggered on the trigger line, not on the light, dark
+  records kept, **every record kept**. 500 records (5000 lines) for C1, C2 and each set of A4; 200
+  records for the others. C6: streaming at 2 MS/s for 6 s.
 
 ## A. Start (5 to 10 minutes, with Michael)
 
 | Step | What | Result |
 |---|---|---|
 | A0 | Panel read-back (`0x02`, `0xD6`) of all 20; `0x06` pages 1 and 2 of panel 3. **Go on only if panel 3 has no stored Triggered table and runs the derived one** (page 1 flags 0x09, byte [2] = 0, byte [11] = 0xFF, checksum 0x5790). Otherwise stop and tell the panel session: this plan would not restore a stored table | the baseline for the end |
-| A1 | Triggered table = standard table: `0x07` action 0, flags 0, windows 7700 9900 16100 11300; the gate. Trigger 2 kHz. `0x32`, the block lit with all four types, level 15, range 0 | lit |
+| A1 | Triggered table = standard table: `0x07` action 0, flags 0, windows 7700 9900 16100 11300; the gate. Trigger 2 kHz for the alignment (A1 to A3). `0x32`, the block lit with all four types, level 15, range 0 | lit |
 | A2 | Move the detector for the largest signal. Note the peak voltage and the noise of a dark record. Not saturated (below the detector's limit and the scope range) | peak / noise: says which dim steps can be read at all |
 | A3 | Response of detector and scope: one-type frame yellow, level 15, range 0 (1073 ns pulses): the 90 to 10 % fall of a pulse | an upper limit of the chain's response. Pulses longer than about 3 x this are resolved in shape; shorter ones in area only |
-| A4 | Dark baseline for part C: table as C1 (below), trigger 8 kHz, block all-off: **two** sets of 5000 lines, timing acquisition | the noise, how much of the trigger edge couples into channel 2, and how much two dark sets differ. The panel session sets the detection threshold for late light from these, and reports the smallest late pulse the setup could have seen |
+| A4 | Dark baseline for part C, taken directly before C1 with the detector where it is: table as C1 (below), trigger 8 kHz, block all-off: **two** sets of 5000 lines, timing acquisition | the noise, how much of the trigger edge couples into channel 2, and how much two dark sets differ. The panel session sets the detection threshold for late light from these, and reports the smallest late pulse the setup could have seen |
 
 ## B. The single pulse of each LED type
 
-Table as A1 (standard), trigger 2 kHz, `0x32`, shape acquisition.
+Table as A1 (standard), `0x32`, shape acquisition (100 Hz).
 
 | Step | What | Expected |
 |---|---|---|
 | B1 | One-type frame, **level 1**, range 0, each of the four types | one pulse per row. Electrical width 513, 660, 1073, 753 ns (violet, blue, yellow, orange-red). Violet starts the row; blue, yellow and orange-red follow about 0.53, 1.21 and 2.31 µs later. The light should be shorter than the electrical pulse by about the dead time of the type (39, 25, 26, 13 ns, so far only inferred from the sensor): does the light start late, rise slowly, or both? |
 | B2 | One-type frame, **level 15**, range 0, each of the four types. Then all four types lit | 15 equal pulses, 3.08 µs apart, **the last one whole** (orange-red is the last pulse of the row: the one a late column word would cut). These are also the references for B3 and D. All four: the four pulses of a round follow each other, the row ends 46.3 µs after it started |
 | B3 | One-type frame, level 15, each type, ranges 4, 5 and 6 (if A2 says the signal is enough; else ranges 2 and 4) | 15 pulses of 67 67 93 60 ns (range 4), 53 47 60 33 ns (range 5), 47 33 40 27 ns (range 6). **Area against B2, per type, one detector at one setting**: the direct check of 1/16, 1/32, 1/64 that the sensor could not give (its gain steps differ). If the scope range has to change, record one condition at both ranges |
-| B4 | Optional: B1 at range 6 | the dimmest pulse there is. Probably below the noise of one record; 200 records lined up on the edge may show it |
+| B4 | Optional: B1 at range 6 | the dimmest pulse there is. Probably below the noise of one record; the records lined up on the edge may show it |
 | B5 | The tie to the modes experiments use: Persistent `0x31`, one-type frame yellow, level 15, range 0, the scope triggered on the detector signal. Then One-shot `0x30` at 200 a second, the same frame | the same 15 pulses of 1073 ns, 3.08 µs apart, as B2. Persistent: the 20 rows follow each other and the scan repeats every 1000 µs. One-shot: one scan per frame, 5 ms apart |
 
 ## C. Triggered timing: where the light is in the line period
@@ -118,17 +119,23 @@ erase.
 | C4 | Table TB, **rising** (`0x07` flags 1); the gate must show the edge | first light after the **rising** edge: 31 µs (the HIGH time) before where it was in C3. Open since 5s (setting and light level were confirmed, the edge the light follows was not) |
 | C5 | Standard table, falling, trigger 32 kHz (period 31 µs, shorter than the 46 µs row). Each record at least four periods long | a whole row on every second edge. The light does run past the next edge: the firmware does not cut a row, the host must choose a table that fits |
 | C6 | Derived windows, falling, 8 kHz, all four types lit. **One continuous record** (1 MS/s or more, not triggered by the line) across: running, trigger held LOW 2 s, held HIGH 2 s, running again | dark while the line is held at either level, from the first missing falling edge; lit again with the first falling edge |
-| C7 | Optional: C1 at ranges 2 and 4 | the row gets shorter with the range (6.17 µs, 3.67 µs): light ends earlier, never later |
+| C7 | Optional: C1 at ranges 2 and 4, at 125 MS/s (two lines a record): at 25 MS/s the pulses of range 4 are under three samples and can be missed | the row gets shorter with the range (6.17 µs, 3.67 µs): light ends earlier, never later |
+
+Rows far from the detector can be below the threshold, so a dark line is not yet a skipped line.
+The analysis counts as skipped a dark line between two bright ones (the rows follow each other,
+so the neighbours of a bright row are not dark), and judges the length of a row only on bright
+rows; a late end counts on every row.
 
 What part C can and cannot show: a row at the wrong time at level 15 is as high as the rows at the
 right time and will be seen. Light below the threshold of A4 is not seen, conditions that were not
-run are not covered, and no late light in 5000 lines puts the rate below about 0.06 % of lines (95 %),
-not at zero.
+run are not covered. No late light in 5000 lines puts the rate below about 0.06 % (95 %) only for
+the lines whose rows the detector sees well, and only if the lines are independent; it is a
+characterization, not a proof of zero.
 
 ## D. Gray level and window length
 
-Trigger 2 kHz, `0x32`, one-type frame **yellow** (the longest pulse), shape acquisition, one record
-length that holds the whole 46 µs row for every step. Reference: B2 yellow.
+`0x32`, one-type frame **yellow** (the longest pulse), shape acquisition (100 Hz, 60 µs records).
+Reference: B2 yellow.
 
 | Step | What | Expected |
 |---|---|---|
@@ -137,19 +144,30 @@ length that holds the whole 46 µs row for every step. Reference: B2 yellow.
 | D3 | Standard table, level 15, ranges 1 and 4 (optional: 2) | always 15 pulses; width 547 and 93 ns (287); row 24.4 and 5.6 µs (13.8). The range shortens the pulse so that the **light** halves, so it keeps the dead time: range 1 is 547 ns where half the window gives 540 ns (before rounding to a clock cycle of 6.7 ns: 550 against 537, half the dead time apart) |
 | D4 | The comparison (no new record for yellow): area of D3 range 1 and of D2 half table, both against B2. Optional: both with the one-type frame violet (273 against 260 ns), against B2 violet | model (the dead time is lost once per pulse; pulses rounded to a clock cycle): range 1 0.497 for yellow and 0.494 for violet; half table 0.491 for yellow and 0.466 for violet. The violet pair is the one that can show the difference |
 
-## End: restore and read back. Always, also after a stop or a failed step
+## End: shut down always; restore only what this session changed
 
-The shutdown of `overnight-panel-test-plan-2026-12-20.md` (trigger LOW, all-off, 6 s, all-off, a
-reply from every panel). Then `0x07` action 2 on panel 3 (back to the derived table and the falling
-edge; A0 made sure there is no stored table to lose; wait and read again if the first read-back
-does not answer, as in RG21); `0x06` pages 1 and 2 (flags 0x09, byte [2] = 0, checksum 0x5790);
-panel read-back of all 20 against A0 (panel 3: scan faults 0); the sensor dark if the AS7341 was
-not moved.
+Always, also after a stop or a failed step: the shutdown of `overnight-panel-test-plan-2026-12-20.md`
+(trigger LOW, all-off, 6 s, all-off, a reply from every panel), and the panel read-back of all 20
+against A0 (panel 3: scan faults 0); the sensor dark if the AS7341 was not moved.
 
-## If time is short
+**Only if A0 passed** (no stored Triggered table on panel 3) **and a `0x07` was sent:** `0x07`
+action 2 on panel 3 (back to the derived table and the falling edge; wait and read again if the
+first read-back does not answer, as in RG21), then `0x06` pages 1 and 2 (flags 0x09, byte [2] = 0,
+checksum 0x5790). If A0 stopped because a stored table exists, send no `0x07` at all: action 2
+would delete that table. No other session sends `0x05` or `0x07` to the arena during the run.
 
-A, then B1, B2, C1, C2 (first half), C3, C4, D1, D2, D3: about 20 conditions. Then the end
-sequence. Everything else is second.
+## Order, and if time is short
+
+Agreed order: A0 to A3, B2, B1, A4, C1, C4, C3, D1, D2, D3; then C2, C5, C6, B3, B5; the end
+sequence. The first group is the short list (about 20 conditions at about 1.5 minutes each, after
+15 minutes of setup: 45 to 60 minutes with Michael; the whole plan about 2 hours). The end sequence
+runs in every case.
+
+**Before any of it (10-10 session, 10:00):** the arena controller was reflashed at about 08:30 with
+a build that has neither the raw panel command nor the page reads this plan needs. The run waits
+for the controller to be reflashed with the 10-10 session's bench build, which needs Michael's OK
+in that session's window. The acquisition script is new (scope and trigger output in one process)
+and untested until the rig is back: 10 to 15 minutes of shakedown first.
 
 ## Not in this session
 
@@ -158,7 +176,25 @@ the AS7341 runs of the bench request; ranges 5 and 6 on another panel; v0.4 pane
 
 ## Data
 
-Records, logs and the acquisition script in the 10-10 session's durable folder, copies in the notes
-folder `panel-dim-test-images/`. Raw samples (volts and time, both channels), not screenshots only.
-The panel session computes every number from the raw records, keeps the analysis script with them,
-and makes the figures.
+One `.npz` per condition, `pd_<step>_<label>.npz`, in the 10-10 session's durable folder, copies in
+the notes folder `panel-dim-test-images/`:
+
+- `trig`, `det`: int16 [records, samples] (C6: one long record each)
+- `trig_scale`, `trig_offset`, `det_scale`, `det_offset`: volts = counts x scale + offset
+- `fs_hz`; `pre_s` (time from the first sample to the trigger point)
+- `t_host`: host time of each record
+- `meta`: one JSON object as a string: `schema` (1), `step`, `label`, `kind` (`shape`, `timing` or
+  `stream`), `command`, `table` (four numbers), `flags`, `range`, `level`, `frame` (the type names
+  lit: violet, blue, yellow, orange-red; none named = all four), `light_triggered` (true for B5),
+  `trigger_hz` and duty, `edges_sent`, `records_got`, `detector` (model and setting), `det_range_v`
+  and `trig_range_v` (scope ranges), sensor moved or not, the page 1 bytes read at the gate, time
+
+Write each file under another name and rename it when it is complete, so a half-written file is
+never read.
+
+Plus `pd_index.jsonl` (the meta of every condition in the order run), the console log and the
+acquisition script. The panel session computes every number from the raw records
+(`pd_analysis.py`) and makes the figures. `pd_synth_test.py` checks that analysis on synthetic
+records with planted faults (a late row, a skipped line, a cut last pulse, light while the trigger
+is held, a glitch on the trigger line); it says nothing about the panel. Keep the words of
+`frame` in the meta to the type names (violet, blue, yellow, orange-red; none named = all four).
