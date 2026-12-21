@@ -166,7 +166,7 @@ void test_counted_scan_matches_the_reference_builder() {
     for (Fill f : kFills) {
       for (int n = 0; n < 8; n++) {
         fill(f);
-        uint8_t range = (uint8_t)(n % 6);            // 5 = a range that does not exist: dark
+        uint8_t range = (uint8_t)(n % 7);            // 6 = a range that does not exist: dark
         check_counted(false, t, true, range);
         check_counted(true, t, true, range);
         check_counted(false, t, false, range);       // scan mode 0: all columns in every plane
@@ -182,9 +182,10 @@ void test_any_one_to_one_map() {
     random_map();
     make_map(l2r, l2c, 1, kSize, map);
     fill(kRandom);
-    check_counted(false, t, true, (uint8_t)(m % 5));
-    check_counted(true, t, true, (uint8_t)(m % 5));
-    check_counted(false, t, false, (uint8_t)(m % 5));
+    const uint8_t range = (uint8_t)(m % Scan::kNumRanges);
+    check_counted(false, t, true, range);
+    check_counted(true, t, true, range);
+    check_counted(false, t, false, range);
   }
 }
 

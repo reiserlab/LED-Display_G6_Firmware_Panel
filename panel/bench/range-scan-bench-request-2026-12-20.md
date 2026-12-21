@@ -115,3 +115,43 @@ counters.
 
 Not in this request: the other 18 panels, the arena's own commands (ALL_ON, SD patterns: dark until
 the arena firmware sends ranges).
+
+## Range 5 image (2026-12-21): panel 3, after the overnight run
+
+Michael asked for one more range ("Build it", "non-linear is OK"). Built as a separate image set; it
+is **not** part of the overnight run, which checks that last byte 5 is dark on `range2`. Flash only
+with Michael's OK in your window, and only when the overnight run has ended.
+
+| File | Panels | Size | CRC32 |
+|---|---|---|---|
+| `bankon-v05-range5.bin` | v0.5 | 144784 bytes | 0xAFB5D35D |
+| `bankon-v04-range5.bin` | v0.4 | 144784 bytes | 0x68883E12 |
+| `panel-usb-console-v05-range5.bin` | USB panel | 152528 bytes | 0xFA178A82 |
+| `panel-usb-console-v05-range5.uf2` (the same firmware) | USB panel | 305152 bytes | 0xAE70862B |
+
+**The only change against `range2`:** last byte 5 is a range (1/32). Bytes 6 to 255 are dark. Commands,
+`0x07`, stored records and page 2 checksums are as on `range2` (derived, falling: 0x5790 on v0.5).
+Unit pulses at range 5, v0.5: 8, 7, 9, 5 clock cycles (violet, blue, yellow, orange-red); derived
+Triggered table: 6, 5, 5, 5.
+
+Expected numbers are from the pulse model (pulse minus dead time), not from a measurement. Report what
+you read; a range 5 that is 20 % off is a result, not a failure. Limits apply only where a row says so.
+
+| Step | What | Expected |
+|---|---|---|
+| R5-1 | Flash panel 3 with `bankon-v05-range5.bin`; image CRC; page 2. Then read `0x02` of all 20 panels: this read, after the flash and its reboot, is the baseline for R5-10 | 0xAFB5D35D; 0x5790 |
+| R5-2 | Persistent `0x31`, level 15, ranges 0 to 5: VIS and the four channels, as RG2 | ranges 0 to 4 as measured on `range` (5r) within 2 %: **limit**. Range 5 x 32 / range 0: VIS about 1.0; 405 nm about 0.97 or lower, 450 nm 1.09, 600 nm 1.04, 640 nm 0.88 (model; the channels are sensor channels, not single LED types) |
+| R5-3 | Persistent `0x31`, range 5, levels 15, 8, 4, 2, 1 | proportional to the level within 3 %: **limit** (the pulse count is exact; this is the check that the gray scale holds inside the range) |
+| R5-4 | One-shot `0x30` at 200 and 400 a second, range 5, levels 15 and 1; long integration, net counts reported | level 1 at 200 a second about B15 / 2350; 400 / 200 = 2.00 within 3 %: **limit** |
+| R5-5 | Persistent `0x31`, level 15, last byte 6, 7, 16, 128, 255 | 0 net counts: **limit** |
+| R5-6 | Triggered `0x32`, 8 kHz, derived table, level 15, ranges 4 and 5 | range 5 about 0.58 of range 4 (three types on the 33 ns floor), not 0.50 |
+| R5-7 | Gated `0x33`, line HIGH, range 5, level 15 | as R5-2 range 5 within 2 %: **limit**; LOW dark |
+| R5-8 | By eye, Persistent, range 5, level 15 and level 1, whole panel lit: evenness LED to LED and row to row, and the color against range 4 | reported (pulses this close to the dead time may show LED-to-LED differences) |
+| R5-9 | The overnight plan's shutdown procedure (trigger LOW, all-off, 6 s, all-off, sensor dark, a reply from every panel). Also run it if any step above stops early | dark, all answer |
+| R5-10 | `0x02` of all 20 panels, against the R5-1 baseline | fields as the overnight plan's rules |
+
+Darkness in these steps is always an all-off frame, never a range byte. After R5-10 the arena is mixed
+again: last byte 5 lights panel 3 and is dark on the other 19. Ask Michael whether panel 3 goes back to
+`range2` (one more flash, uniform arena) or stays on `range5`; until he answers, send range 5 to panel 3
+only, and say in the summary which image panel 3 is on.
+

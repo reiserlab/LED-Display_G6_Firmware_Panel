@@ -74,7 +74,7 @@ static void selftest_banner() {
 static void selftest_help() {
     Serial.println("Commands:");
     Serial.println("  r<int>       set target scan period in us (100..50000; default 1000 = 1 kHz)");
-    Serial.println("  f<range>     hold all-on Gray_2 field at a range, 0 = full .. 4 = 1/16 (Persistent; pauses autocycle)");
+    Serial.println("  f<range>     hold all-on Gray_2 field at a range, 0 = full .. 5 = 1/32 (Persistent; pauses autocycle)");
     Serial.println("  F<range>     hold all-on Gray_16 field (intensity 15) at a range (Persistent)");
     Serial.println("  s<range>[,bg[,fg]]  horiz bright stripe on dim Gray_16 (bg/fg intensity 0..15; def 1,15)");
     Serial.println("  v<range>[,bg[,fg]]  vertical bright stripe on dim Gray_16 (e.g. v2,3,15)");
@@ -287,7 +287,7 @@ static void selftest_handle_serial() {
         Serial.println("Scan-period benchmark (all-off, then Gray_2 all-on at each range):");
         Serial.print("  target_period_us = ");
         Serial.println(display_target_period_us);
-        const uint8_t test_steps[] = {kStepOff, 4, 3, 2, 1, 0};
+        const uint8_t test_steps[] = {kStepOff, 5, 4, 3, 2, 1, 0};
         for (size_t k = 0; k < sizeof(test_steps); k++) {
             uint8_t s = test_steps[k];
             Pattern bp;
@@ -514,7 +514,7 @@ static void selftest_handle_serial() {
         String arg = line.substring(1);
         long v = arg.toInt();
         if (arg.length() == 0 || !isDigit(arg[0]) || v > 255) {
-            Serial.println("ERR: expected f<range> or F<range>, range 0..4 (5..255 are dark)");
+            Serial.println("ERR: expected f<range> or F<range>, range 0..5 (6..255 are dark)");
             return;
         }
         uint8_t range = (uint8_t)v;
@@ -539,7 +539,7 @@ static void selftest_handle_serial() {
     if (c == 's' || c == 'v') {
         // Hold a bright stripe on a dim Gray_16 field. 's' = horizontal row
         // stripe, 'v' = vertical column stripe. LAB-43 structured-pattern repro.
-        // Format: <range>[,<bg>[,<fg>]] — range 0..4, bg/fg intensity 0..15
+        // Format: <range>[,<bg>[,<fg>]] — range 0..5, bg/fg intensity 0..15
         // (defaults bg=1, fg=15). E.g. "v2,3,15".
         String rest = line.substring(1);
         int c1 = rest.indexOf(',');
@@ -549,7 +549,7 @@ static void selftest_handle_serial() {
         long fgv = (c2 >= 0) ? rest.substring(c2 + 1).toInt() : 15;
         if (rest.length() == 0 || !isDigit(rest[0])     // toInt() of no number is 0 = full
                 || rangev < 0 || rangev > 255 || bgv < 0 || bgv > 15 || fgv < 0 || fgv > 15) {
-            Serial.println("ERR: expected <range 0..4>[,<bg 0..15>[,<fg 0..15>]]");
+            Serial.println("ERR: expected <range 0..5>[,<bg 0..15>[,<fg 0..15>]]");
             return;
         }
         uint8_t range = (uint8_t)rangev;

@@ -20,7 +20,7 @@
 //     bank_store_logic.h. A bank with window 0 is dark.
 //   - Range: the last byte of every display command (the byte that was the
 //     duty cycle). Range r lights every pixel at 1 / 2^r of range 0:
-//         0 = full, 1 = 1/2, 2 = 1/4, 3 = 1/8, 4 = 1/16
+//         0 = full, 1 = 1/2, 2 = 1/4, 3 = 1/8, 4 = 1/16, 5 = 1/32
 //     Any other value is DARK (never brighter than asked). The range changes
 //     the unit pulse width, not the counts, so the 15 gray steps stay exact
 //     inside every range. Each LED type loses a fixed time at the start of a
@@ -32,6 +32,12 @@
 //     type's light). With short windows (a Triggered table) the unit is close
 //     to the dead time and the higher ranges get coarse: two ranges can give
 //     the same pulse.
+//     Range 5 is the last step and is NOT held to the 5 % (owner, 2026-12-20:
+//     "non-linear is OK"): the lit part of its pulses is 14 to 34 ns on the
+//     v0.5 table, 2 to 5 clock cycles, so a type can be 12 % off by the
+//     rounding alone, and the type with the shortest unit is on the 5-cycle
+//     floor (v0.5 orange-red). A range 6 would not halve again: that type
+//     cannot get shorter. Not measured.
 //   - Scan mode: 1 = one LED type per column (four-color panels): each bank
 //     plane lights its own columns. 0 = one LED type on the whole panel:
 //     every bank plane lights all 20 columns, so an LED is lit for the sum
@@ -70,7 +76,7 @@ constexpr int kSize = 20;                                // rows (and columns) o
 constexpr uint32_t kAllColumns = 0xFFFFFu;
 
 // Ranges 0..kNumRanges-1; range r is 1 / 2^r of range 0.
-constexpr uint8_t kNumRanges = 5;
+constexpr uint8_t kNumRanges = 6;
 inline bool range_valid(uint8_t range) { return range < kNumRanges; }
 
 // Dead time per LED type, ns (violet, blue, yellow, orange-red on v0.5; 10-10

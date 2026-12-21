@@ -43,8 +43,8 @@ void test_pulse_count_is_the_gray_level() {
 
 // --- range -------------------------------------------------------------------
 
-void test_ranges_0_to_4_exist() {
-  for (int r = 0; r < 256; r++) TEST_ASSERT_EQUAL(r <= 4, range_valid((uint8_t)r));
+void test_ranges_0_to_5_exist() {
+  for (int r = 0; r < 256; r++) TEST_ASSERT_EQUAL(r <= 5, range_valid((uint8_t)r));
 }
 
 void test_range_0_is_a_15th_of_the_window() {
@@ -70,6 +70,7 @@ void test_range_halves_the_time_past_the_dead_time() {
   TEST_ASSERT_EQUAL_UINT32(24, unit_on_cycles(7700, 39, 2, 150));   // 157.6 ns
   TEST_ASSERT_EQUAL_UINT32(15, unit_on_cycles(7700, 39, 3, 150));   //  98.3 ns
   TEST_ASSERT_EQUAL_UINT32(10, unit_on_cycles(7700, 39, 4, 150));   //  68.6 ns
+  TEST_ASSERT_EQUAL_UINT32(8,  unit_on_cycles(7700, 39, 5, 150));   //  53.8 ns
   const uint16_t *tables[] = {kV05, kV04};
   for (const uint16_t *t : tables) {
     for (int k = 0; k < 4; k++) {
@@ -145,7 +146,7 @@ void test_dark_bank() {
 }
 
 void test_a_range_that_does_not_exist_is_dark() {
-  const uint8_t bad[] = {5, 6, 15, 16, 64, 128, 192, 254, 255};
+  const uint8_t bad[] = {6, 7, 15, 16, 64, 128, 192, 254, 255};
   for (uint8_t r : bad) {
     for (int per_bank = 0; per_bank < 2; per_bank++) {
       Units u = units_for(kV05, kDead, per_bank != 0, r, 150);
@@ -336,11 +337,43 @@ void test_short_windows_make_the_high_ranges_coarse() {
   TEST_ASSERT_TRUE(r4.delay[3] < r3.delay[3]);
 }
 
+void test_range_5_is_the_last_step() {
+  // v0.5 table: 8, 7, 9, 5 cycles (53.8, 44.8, 58.7, 36.1 ns asked); the
+  // orange-red unit is on the 5-cycle floor.
+  Units a = units_for(kV05, kDead, true, 5, 150);
+  TEST_ASSERT_EQUAL_UINT32(8 - 5, a.delay[0]);
+  TEST_ASSERT_EQUAL_UINT32(7 - 5, a.delay[1]);
+  TEST_ASSERT_EQUAL_UINT32(9 - 5, a.delay[2]);
+  TEST_ASSERT_EQUAL_UINT32(0, a.delay[3]);
+  for (int k = 0; k < 4; k++) TEST_ASSERT_EQUAL_UINT32(Bank::kBankMask[k], a.mask[k]);
+  // v0.4 table with its dead times: 6, 5, 7, 12 cycles.
+  const uint16_t dead04[4] = {37, 23, 26, 20};
+  Units b = units_for(kV04, dead04, true, 5, 150);
+  TEST_ASSERT_EQUAL_UINT32(6 - 5, b.delay[0]);
+  TEST_ASSERT_EQUAL_UINT32(0, b.delay[1]);
+  TEST_ASSERT_EQUAL_UINT32(7 - 5, b.delay[2]);
+  TEST_ASSERT_EQUAL_UINT32(12 - 5, b.delay[3]);
+  for (int k = 0; k < 4; k++) TEST_ASSERT_EQUAL_UINT32(Bank::kBankMask[k], b.mask[k]);
+  // The derived Triggered table of v0.5 (standard / 3): 6, 5, 5, 5 cycles,
+  // three types on the floor. Range 5 is hardly below range 4 (7, 6, 7, 5).
+  const uint16_t trig[4] = {2567, 3300, 5367, 3767};
+  Units c = units_for(trig, kDead, true, 5, 150);
+  TEST_ASSERT_EQUAL_UINT32(6 - 5, c.delay[0]);
+  TEST_ASSERT_EQUAL_UINT32(0, c.delay[1]);
+  TEST_ASSERT_EQUAL_UINT32(0, c.delay[2]);
+  TEST_ASSERT_EQUAL_UINT32(0, c.delay[3]);
+  for (int k = 0; k < 4; k++) TEST_ASSERT_EQUAL_UINT32(Bank::kBankMask[k], c.mask[k]);
+  // Range 6 does not exist: dark, not a guessed pulse.
+  Units d = units_for(kV05, kDead, true, 6, 150);
+  for (int k = 0; k < 4; k++) TEST_ASSERT_EQUAL_UINT32(0, d.mask[k]);
+}
+
 int main(int, char **) {
   UNITY_BEGIN();
   RUN_TEST(test_plane_layout);
   RUN_TEST(test_pulse_count_is_the_gray_level);
-  RUN_TEST(test_ranges_0_to_4_exist);
+  RUN_TEST(test_ranges_0_to_5_exist);
+  RUN_TEST(test_range_5_is_the_last_step);
   RUN_TEST(test_range_0_is_a_15th_of_the_window);
   RUN_TEST(test_range_halves_the_time_past_the_dead_time);
   RUN_TEST(test_a_higher_range_is_never_longer);

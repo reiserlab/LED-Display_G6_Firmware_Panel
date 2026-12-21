@@ -90,8 +90,11 @@ level is made from the **number** of pulses, all of the same width
   bank dark. Limits: each ≤ 45000 ns, sum ≤ 48000 ns; the row is the sum plus
   0.9 to 2 µs and stays inside the 50 µs row slot of the 1 kHz scan.
 - **Range:** the last byte of every display command (it was the duty cycle).
-  `0` = full, `1` = 1/2, `2` = 1/4, `3` = 1/8, `4` = 1/16; **any other value is
-  dark**. The range changes the unit pulse width, never the counts:
+  `0` = full, `1` = 1/2, `2` = 1/4, `3` = 1/8, `4` = 1/16, `5` = 1/32; **any other
+  value is dark**. Range 5 is the last step and is coarse, not held to 5 %: on the
+  v0.5 standard table the lit time is 2 to 5 clock cycles per pulse and one LED
+  type is on the 33 ns floor; with shorter windows (v0.4 violet, a Triggered
+  table) more types are on the floor and it is not a halving. Not measured. The range changes the unit pulse width, never the counts:
   `on = dead + (window / 15 - dead) / 2^range`, to the nearest clock cycle,
   5 cycles (33 ns) at least. `dead` is the time an LED type loses at the start
   of a pulse (`DEAD_NS`, a build constant).
@@ -142,7 +145,7 @@ level is made from the **number** of pulses, all of the same width
   ranges are not measured there.
 - **Not built:** dead times stored per panel (they are a build constant, and
   not part of the configuration checksum); the row length in the read-back;
-  ranges below 1/16; per-row droop compensation.
+  ranges below 1/32 (a pulse cannot get shorter: fewer pulses would be needed); per-row droop compensation.
 
 ## Bench testing
 

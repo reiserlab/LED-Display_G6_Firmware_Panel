@@ -76,7 +76,7 @@ The controller loops through:
    Canonical 202-byte COMM_CHECK CRC = `0x8B`.
 2. **Gray_2 cross**, range 0 — visual: row+column-10 cross at full brightness.
 3. **Gray_16 gradient**, range 1 — visual: left-to-right brightness ramp at half intensity.
-4. **Range sweep** on Gray_16 gradient — range 0 (full) to 4 (1/16), halving each iteration, then range 5 (does not exist: dark).
+4. **Range sweep** on Gray_16 gradient — range 0 (full) to 5 (1/32), nominally halving each iteration, then range 6 (does not exist: dark).
 5. **COMM_CHECK with one byte flipped** + follow-up COMM_CHECK — expect
    `[parity|0x01, 0xFF, 0x00]` on the follow-up (the COMM_CHECK-fail sentinel).
 6. **Truncated frame** (3 bytes, length check fails) — CIPO unchanged from prev valid.

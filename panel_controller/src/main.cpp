@@ -271,7 +271,7 @@ void loop() {
         Serial.print(range_sweep);
         Serial.print(" -> ");
         print_cipo("", rx);
-        range_sweep = (range_sweep + 1) % 6;   // 0 = full .. 4 = 1/16; 5 does not exist: dark
+        range_sweep = (range_sweep + 1) % 7;   // 0 = full .. 5 = 1/32; 6 does not exist: dark
     }
 
     // -- Step 4b: V1 ONESHOT burst (0x10 streamed at ~500 Hz for 1 second) --
