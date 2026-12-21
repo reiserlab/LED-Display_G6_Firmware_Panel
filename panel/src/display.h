@@ -4,6 +4,7 @@
 #include "pico/util/queue.h"
 #include "pattern.h"
 #include "scan_config.h"
+#include "dim_logic.h"
 
 class Display {
 
@@ -109,6 +110,36 @@ class Display {
         // update(); boots as legacy.
         ScanConfig scan_cfg_;
 
+#if DIM_SCAN_TEST
+        // Dim scan (dim_logic.h, test build). dim_scan_ is set by
+        // rebuild_scan_data() when the scan data are dim-scan planes (the
+        // frame came with a dim display command); dim_acc_ is the per-row
+        // density accumulator (never reset, so a new frame or duty does not
+        // restart the rows in phase).
+        bool     dim_scan_   = false;
+        uint16_t dim_acc_[PANEL_SIZE] = {};
+        bool dim_scan_frame();
+#endif
+
+#if FRAME_FAST_PATH
+        // Test build, scan period: show() waits BEFORE a scan until one
+        // period after the start of the scan before it (pace_start_us_),
+        // instead of waiting out the period after the scan. Whatever runs
+        // between two scans (taking a frame from the queue, building its
+        // planes) is then inside the period and does not lengthen it, as
+        // long as scan plus that work fit in one period. scan_due() lets a
+        // Persistent pattern go back to the queue while more than a short
+        // slice of the period is left, so a frame that arrives during the
+        // wait is built in it.
+        bool     pace_armed_    = false;
+        uint32_t pace_start_us_ = 0;
+        bool     pace_persistent_ = false;   // the scan at pace_start_us_ was a Persistent one
+        bool scan_due();
+        // pat_ has been scanned by show() at least once (frames_skipped_).
+        // True for patterns that did not come from the display queue.
+        bool     pat_scanned_ = true;
+#endif
+
         // Begin / end the error-display window (called only from core 1).
         void enter_error_display(uint32_t slot);
         void exit_error_display();
@@ -155,6 +186,18 @@ extern volatile uint32_t g_bench_inject_us;
 // Jitter = max - min.
 void display_get_scan_cycle_stats(uint32_t &cmin, uint32_t &cmax,
                                   uint32_t &cavg, uint32_t &ccount);
+#endif
+
+#if DIM_SCAN_TEST && PANEL_CONSOLE
+// Bench console of the test build: core cycles per frame change on the scan
+// core (min/max/avg, count) since the last display_reset_scan_stats().
+void display_get_build_cycle_stats(uint32_t &cmin, uint32_t &cmax,
+                                   uint32_t &cavg, uint32_t &ccount);
+// Start-to-start interval of consecutive Persistent scans (us; sum, longest,
+// count), the same measure in every build of this console; `gaps` =
+// intervals of 4 periods or more, left out of the sum.
+void display_get_start_interval_stats(uint32_t &total_us, uint32_t &max_us,
+                                      uint32_t &count, uint32_t &gaps);
 #endif
 
 #endif

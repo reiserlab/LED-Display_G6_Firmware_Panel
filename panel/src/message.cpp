@@ -120,6 +120,12 @@ void Message::to_pattern(Pattern &pat, bool &err) {
 
     uint8_t cmd = command_byte();
 
+#if DIM_SCAN_TEST
+    // The Pattern is reused from message to message: only a dim command
+    // below makes a dim frame.
+    pat.set_dim(false);
+#endif
+
     // Check if message is something we can create a display pattern
     // from.  If not exit with error.
     if (DISPLAY_COMMANDS_UMAP.find(cmd) == DISPLAY_COMMANDS_UMAP.end()) {
@@ -169,6 +175,36 @@ void Message::to_pattern(Pattern &pat, bool &err) {
                 to_pattern_gray_16(pat);  // same payload shape as 0x30
                 pat.set_mode(DisplayMode::Gated);
                 break;
+
+#if DIM_SCAN_TEST
+            case CMD_ID_DISPLAY_GRAY_16_DIM:
+                to_pattern_gray_16(pat);  // same payload shape as 0x30
+                pat.set_mode(DisplayMode::Oneshot);
+                pat.set_dim(true);
+                break;
+
+            case CMD_ID_DISPLAY_GRAY_16_DIM_PERSIST:
+                to_pattern_gray_16(pat);  // same payload shape as 0x30
+                pat.set_mode(DisplayMode::Persistent);
+                pat.set_dim(true);
+                break;
+
+            // A dim frame in Triggered or Gated (the controller sets the low
+            // 2 bits from its display mode): no dim scan for these modes, and
+            // the frame must not light on the normal scan. Duty 0 is
+            // strict-off in every normal scan, so the panel is dark.
+            case CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED:
+                to_pattern_gray_16(pat);
+                pat.set_mode(DisplayMode::Triggered);
+                pat.set_duty_cycle(0);
+                break;
+
+            case CMD_ID_DISPLAY_GRAY_16_DIM_GATED:
+                to_pattern_gray_16(pat);
+                pat.set_mode(DisplayMode::Gated);
+                pat.set_duty_cycle(0);
+                break;
+#endif
 
             default:
                 // We shouldn't be here
@@ -392,6 +428,12 @@ void Message::to_pattern_gray_16(Pattern &pat) {
     if (cmd != CMD_ID_DISPLAY_GRAY_16 &&
         cmd != CMD_ID_DISPLAY_GRAY_16_PERSIST &&
         cmd != CMD_ID_DISPLAY_GRAY_16_TRIGGERED &&
+#if DIM_SCAN_TEST
+        cmd != CMD_ID_DISPLAY_GRAY_16_DIM &&
+        cmd != CMD_ID_DISPLAY_GRAY_16_DIM_PERSIST &&
+        cmd != CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED &&
+        cmd != CMD_ID_DISPLAY_GRAY_16_DIM_GATED &&
+#endif
         cmd != CMD_ID_DISPLAY_GRAY_16_GATED) {
         return;
     }

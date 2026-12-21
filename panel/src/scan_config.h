@@ -15,6 +15,7 @@
 
 #include <stdint.h>
 #include "bank_logic.h"
+#include "dim_logic.h"
 
 enum class ScanMode : uint8_t { Legacy = 0, BankWindows = 1 };
 
@@ -35,6 +36,14 @@ struct ScanConfig {
     // scaled by the Triggered base, as before.
     bool     trig_set = false;
     uint16_t trig_ns[Bank::kNumBanks] = {0, 0, 0, 0};
+#if DIM_SCAN_TEST
+    // Test build: the unit table of the dim scan (dim_logic.h), used for
+    // frames sent with a dim display command. Build default, or the table of
+    // a session-only request for scan mode 0; never from a stored record.
+    uint16_t dim_ns[Bank::kNumBanks] = {
+        Dim::kDefaultUnitNs[0], Dim::kDefaultUnitNs[1],
+        Dim::kDefaultUnitNs[2], Dim::kDefaultUnitNs[3]};
+#endif
 };
 
 enum class ScanConfigResult : uint8_t { Ok, WindowTooLong, TotalTooLong, QueueFull };

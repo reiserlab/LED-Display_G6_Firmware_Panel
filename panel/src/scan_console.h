@@ -26,6 +26,29 @@ bool scan_console_command(const String &line);
 // Handling a line takes core 0 away from SPI reception for a moment, so a
 // command typed while the arena is streaming can cost that panel one frame.
 void panel_console_poll();
+
+#if DIM_SCAN_TEST
+// Test build (pico_v031_dimcon), LONE PANEL ON USB: messages from the console
+// take the place of SPI reception, so a panel with no arena can be given
+// frames and commands.
+//   X<hex>   one whole message, bytes as on the wire (header with its parity
+//            bit, command, payload), e.g. a 0x05 request. At most 300 bytes.
+//            Display commands and 0x04 / 0x05 / 0x07 / 0x08 only: a query or
+//            an ISP command would wait forever for an SPI read of its reply.
+//   G<op>,<duty>,<rate>,<ms>[,<level>]   frame source: two built-in Gray_16
+//            frames in turn (left half lit, right half lit, at <level>,
+//            default 15) with display command <op> (hex: 30 31 34 35), <rate>
+//            frames a second for <ms> ms (rate x ms / 1000 frames), then the
+//            'S' lines for that run. The last frame stays up. <rate> 0 sends
+//            the first frame once.
+// usb_bridge_take() is called by Messenger::update() in place of the SPI
+// read: it fills `msg` and returns true when a console message is due. The
+// message then runs through the same checks and handlers as one received
+// over SPI. Replies are armed on the SPI side as usual and are NOT returned
+// over USB. While the frame source runs the panel does not read SPI.
+class Message;
+bool usb_bridge_take(Message &msg);
+#endif
 #endif
 
 #endif // SCAN_CONSOLE_H

@@ -14,6 +14,9 @@
 #include "constants.h"
 #include "layout.h"
 #include "protocol.h"
+#if FRAME_FAST_PATH
+#include "plane_build.h"
+#endif
 
 // Globals defined in this TU and declared extern in bcm.h.
 float    bcm_base_on_us           = BCM_BASE_ON_US;            // 3.0 µs (1 kHz refresh); selftest can retune
@@ -56,6 +59,37 @@ static const uint32_t GRAY_WEIGHT_SUM   = 15;   // both gray levels
 // Zero every plane from `first` up (col word and delay), so the scan loop
 // never sees stale data even if the plane count shrinks mid-flight (e.g. a
 // Gray_16 -> Gray_2 transition).
+#if FRAME_FAST_PATH
+// Test build: the plane table has 60 planes per row, and zeroing 44 of them
+// behind every 16-plane frame would cost more than building the frame. Every
+// builder ends with zero_planes_from(n), n = the planes it wrote, so the
+// planes from s_planes_in_use up are known to be zero in every row and only
+// the ones between `first` and that mark need zeroing.
+static int s_planes_in_use = BCM_MAX_PLANES;
+static void zero_planes_from(int first) {
+    int end = s_planes_in_use;
+    s_planes_in_use = first;
+    for (int r = 0; r < PANEL_SIZE; r++) {
+        for (int p = first; p < end; p++) {
+            bcm_plane_data[r][p][0] = 0x00000;
+            bcm_plane_data[r][p][1] = 0;
+        }
+    }
+}
+
+// Fast builders (plane_build.h): which pixel of the Pattern's matrix sits
+// behind each schematic (row, column). Made once in setup1(), after
+// init_index_maps().
+static PlaneBuild::PixelMap s_pixel_map;
+static bool s_pixel_map_ready = false;
+static_assert(PlaneBuild::kSize == PANEL_SIZE, "plane_build.h assumes a 20 x 20 panel");
+static_assert(!PixelMatrix::IsRowMajor, "the pixel map below assumes a column-major matrix");
+void plane_build_init() {
+    // Eigen stores the matrix column-major: pixel (lr, lc) is data()[lr + 20 * lc].
+    PlaneBuild::make_map(layout_to_sch_row, layout_to_sch_col, 1, PANEL_SIZE, s_pixel_map);
+    s_pixel_map_ready = true;
+}
+#else
 static void zero_planes_from(int first) {
     for (int r = 0; r < PANEL_SIZE; r++) {
         for (int p = first; p < BCM_MAX_PLANES; p++) {
@@ -64,6 +98,7 @@ static void zero_planes_from(int first) {
         }
     }
 }
+#endif
 
 
 // Column words per schematic row and bit-plane: for each layout pixel, OR
@@ -171,6 +206,24 @@ int precompute_bank_data(Pattern &pat, float base_on_us, const uint16_t window_n
     // droop would scale pio_delays[k][b] by a gain indexed by the number of
     // LEDs lit in (row, bank) — popcount(words[r][b] & mask), 0..5 — here;
     // twopio_precompute() already sums each row's own delays.
+#if FRAME_FAST_PATH
+    // Test build: the same planes from the fast builder (plane_build.h; the
+    // host tests compare the two). Without the pixel map (never, after
+    // setup1()) the frame is dark.
+    if (!s_pixel_map_ready) {
+        zero_planes_from(0);
+        return nplanes;
+    }
+    uint32_t masks[Bank::kNumBanks];
+    for (int k = 0; k < Bank::kNumBanks; k++) {
+        masks[k] = (window_ns[k] != 0) ? Bank::kBankMask[k] : 0u;
+    }
+    const uint8_t *pix = pat.matrix().data();
+    for (int r = 0; r < PANEL_SIZE; r++) {
+        PlaneBuild::bank_row_planes(pix, s_pixel_map.offs[r], bcm_bits == 1, masks,
+                                    pio_delays, bcm_plane_data[r]);
+    }
+#else
     uint32_t words[PANEL_SIZE][4];
     build_plane_words(pat, bcm_bits, words);
     for (int r = 0; r < PANEL_SIZE; r++) {
@@ -183,6 +236,58 @@ int precompute_bank_data(Pattern &pat, float base_on_us, const uint16_t window_n
             }
         }
     }
+#endif
     zero_planes_from(nplanes);
     return nplanes;
 }
+
+
+#if DIM_SCAN_TEST
+int precompute_dim_data(Pattern &pat, const uint16_t table[4]) {
+    if (pat.duty_cycle() == 0) {
+        zero_planes_from(0);
+        return Dim::kPlanes;
+    }
+#if FRAME_FAST_PATH
+    if (!s_pixel_map_ready) {              // never, after setup1(): stay dark
+        zero_planes_from(0);
+        return Dim::kPlanes;
+    }
+    bool gray2 = (pat.gray_level() == GrayLevel::Gray_2);
+    Dim::Units units = Dim::units_for(table, cycles_per_us);
+
+    // Per schematic row: the 60 planes straight from the row's level masks
+    // (plane_build.h). The same table as Dim::add_pixel() + Dim::row_planes()
+    // make, which the host tests compare it with.
+    static_assert(Dim::kSize == PANEL_SIZE, "dim_logic.h assumes a 20 x 20 panel");
+    static_assert(PlaneBuild::kRounds == Dim::kRounds, "plane_build.h: rounds of the counted scan");
+    const uint8_t *pix = pat.matrix().data();
+    for (int r = 0; r < PANEL_SIZE; r++) {
+        PlaneBuild::counted_row_planes(pix, s_pixel_map.offs[r], gray2, units.mask,
+                                       units.delay, bcm_plane_data[r]);
+    }
+    zero_planes_from(Dim::kPlanes);        // nothing to zero: records 60 planes in use
+#else
+    bool gray2 = (pat.gray_level() == GrayLevel::Gray_2);
+    Dim::Units units = Dim::units_for(table, cycles_per_us);
+
+    // Column word per schematic row and round: the pixels with more pulses
+    // than the round's number. (Core 1 only, so a static buffer is safe.)
+    static_assert(Dim::kSize == PANEL_SIZE, "dim_logic.h assumes a 20 x 20 panel");
+    static uint32_t words[PANEL_SIZE][Dim::kRounds];
+    for (int r = 0; r < PANEL_SIZE; r++)
+        for (int j = 0; j < Dim::kRounds; j++)
+            words[r][j] = 0;
+    for (int lr = 0; lr < PANEL_SIZE; lr++) {
+        for (int lc = 0; lc < PANEL_SIZE; lc++) {
+            Dim::add_pixel(words[layout_to_sch_row[lr][lc]], layout_to_sch_col[lr][lc],
+                           Dim::pulses_for(pat.matrix()(lr, lc), gray2));
+        }
+    }
+    for (int r = 0; r < PANEL_SIZE; r++) {
+        Dim::row_planes(words[r], units, bcm_plane_data[r]);
+    }
+#endif
+    return Dim::kPlanes;
+}
+#endif

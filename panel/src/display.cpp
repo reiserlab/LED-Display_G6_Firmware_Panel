@@ -96,6 +96,57 @@ void display_get_scan_cycle_stats(uint32_t &cmin, uint32_t &cmax,
 }
 #endif
 
+#if DIM_SCAN_TEST && PANEL_CONSOLE
+// Bench console of the test build: core cycles one frame change costs the
+// scan core (rebuild_scan_data() for a frame whose content differs from the
+// one showing), for the console's 'S' line.
+static volatile uint32_t s_build_cyc_min   = UINT32_MAX;
+static volatile uint32_t s_build_cyc_max   = 0;
+static volatile uint64_t s_build_cyc_total = 0;
+static volatile uint32_t s_build_cyc_count = 0;
+void display_get_build_cycle_stats(uint32_t &cmin, uint32_t &cmax,
+                                   uint32_t &cavg, uint32_t &ccount) {
+    ccount = s_build_cyc_count;
+    cmin   = (s_build_cyc_min == UINT32_MAX) ? 0 : s_build_cyc_min;
+    cmax   = s_build_cyc_max;
+    cavg   = s_build_cyc_count ? (uint32_t)(s_build_cyc_total / s_build_cyc_count) : 0;
+}
+
+// The same console: time from the start of one Persistent scan to the start
+// of the next, measured the same way with and without FRAME_FAST_PATH (the
+// period statistics are not: without the fast path they leave out the frame
+// build). The light of a Persistent frame goes as 1 / (average interval).
+// Intervals of 4 periods or more (a pause, another display mode between) are
+// counted in `gaps` and left out of the average.
+static volatile uint32_t s_start_us_total = 0;
+static volatile uint32_t s_start_us_max   = 0;
+static volatile uint32_t s_start_count    = 0;
+static volatile uint32_t s_start_gaps     = 0;
+static uint32_t s_start_last_us  = 0;      // core 1 only
+static bool     s_start_last_ok  = false;  // core 1 only: last scan was Persistent
+void display_get_start_interval_stats(uint32_t &total_us, uint32_t &max_us,
+                                      uint32_t &count, uint32_t &gaps) {
+    count    = s_start_count;
+    total_us = s_start_us_total;
+    max_us   = s_start_us_max;
+    gaps     = s_start_gaps;
+}
+static inline void note_scan_start(uint32_t t_start, bool persistent) {
+    if (persistent && s_start_last_ok) {
+        uint32_t dt = t_start - s_start_last_us;
+        if (dt < 4u * display_target_period_us) {
+            s_start_count    = s_start_count + 1;
+            s_start_us_total = s_start_us_total + dt;
+            if (dt > s_start_us_max) s_start_us_max = dt;
+        } else {
+            s_start_gaps = s_start_gaps + 1;
+        }
+    }
+    s_start_last_us = t_start;
+    s_start_last_ok = persistent;
+}
+#endif
+
 void display_reset_scan_stats() {
     s_scan_count       = 0;
     s_period_us_total  = 0;
@@ -109,6 +160,16 @@ void display_reset_scan_stats() {
     s_scan_cyc_max     = 0;
     s_scan_cyc_total   = 0;
     s_scan_cyc_count   = 0;
+#endif
+#if DIM_SCAN_TEST && PANEL_CONSOLE
+    s_build_cyc_min    = UINT32_MAX;
+    s_build_cyc_max    = 0;
+    s_build_cyc_total  = 0;
+    s_build_cyc_count  = 0;
+    s_start_us_total   = 0;
+    s_start_us_max     = 0;
+    s_start_count      = 0;
+    s_start_gaps       = 0;
 #endif
 }
 
@@ -127,6 +188,9 @@ void display_get_scan_stats(ScanStats &out) {
 // level, duty cycle and display mode (mode selects the BCM base). ~400 byte
 // compares — far cheaper than precompute_bcm_data().
 static bool same_scan_content(Pattern &a, Pattern &b) {
+#if DIM_SCAN_TEST
+    if (a.dim() != b.dim()) return false;   // normal scan vs dim scan
+#endif
     return a.mode() == b.mode() && a.gray_level() == b.gray_level()
         && a.duty_cycle() == b.duty_cycle() && a.matrix() == b.matrix();
 }
@@ -183,6 +247,10 @@ void Display::initialize() {
     gpio_init(EINT_PIN);
     gpio_set_dir(EINT_PIN, GPIO_IN);
     gpio_pull_down(EINT_PIN);
+
+#if DIM_SCAN_TEST
+    for (int r = 0; r < PANEL_SIZE; r++) dim_acc_[r] = Dim::density_phase(r);
+#endif
 }
 
 
@@ -247,6 +315,16 @@ void Display::update() {
         pops++;
     }
     if (pops > 0) {
+#if FRAME_FAST_PATH
+        // The queue is looked at during the idle part of a period now, so a
+        // Persistent frame can be taken, built and then replaced by the next
+        // one before its first scan, one pop at a time. Count it as skipped,
+        // as the frames dropped by a multi-frame pop below are.
+        if (have_pattern_ && !pat_scanned_ && pat_.mode() == DisplayMode::Persistent) {
+            frames_skipped_ += 1;
+        }
+        pat_scanned_ = false;
+#endif
         // Whatever arrived replaces a single-LED hold (a new hold included).
         if (static_active_) static_end();
         static_pending_ = (latest.mode() == DisplayMode::Static);
@@ -275,7 +353,20 @@ void Display::update() {
         } else {
             triggered_active_   = false;
         }
+#if DIM_SCAN_TEST && PANEL_CONSOLE
+        if (!unchanged) {
+            dwt_ensure();
+            uint32_t c0 = m33_hw->dwt_cyccnt;
+            rebuild_scan_data();
+            uint32_t cyc = m33_hw->dwt_cyccnt - c0;
+            s_build_cyc_count = s_build_cyc_count + 1;
+            s_build_cyc_total = s_build_cyc_total + cyc;
+            if (cyc < s_build_cyc_min) s_build_cyc_min = cyc;
+            if (cyc > s_build_cyc_max) s_build_cyc_max = cyc;
+        }
+#else
         if (!unchanged) rebuild_scan_data();
+#endif
         if (pops > 1) frames_skipped_ += (pops - 1);
     }
 
@@ -288,6 +379,11 @@ void Display::update() {
             // V1 Persistent: scan one frame; loop1() re-enters update() and
             // we scan again. Pattern stays loaded until next message replaces
             // it.
+#if FRAME_FAST_PATH
+            // Not time for the next scan yet: back to loop1(), which re-enters
+            // update() and looks at the queues again (display.h, pace_*).
+            if (!scan_due()) break;
+#endif
             show();
             break;
 
@@ -408,6 +504,9 @@ void Display::enter_error_display(uint32_t slot) {
     have_pattern_         = true;
     oneshot_pending_      = false;     // Persistent within the error window
     triggered_active_     = false;     // Triggered does not resume (exit_error_display)
+#if FRAME_FAST_PATH
+    pat_scanned_          = true;      // not a queued frame
+#endif
     rebuild_scan_data();
     error_until_us_       = time_us_64() + ERROR_DISPLAY_DURATION_US;
     error_display_active  = true;      // single-writer; volatile suffices
@@ -416,6 +515,20 @@ void Display::enter_error_display(uint32_t slot) {
 
 void Display::rebuild_scan_data() {
     float base_on_us = bcm_base_on_us_for(pat_);   // read once (see bcm.h)
+#if DIM_SCAN_TEST
+    // Test build (dim_logic.h): a frame sent with a dim display command runs
+    // the dim scan with the dim unit table. Only One-shot and Persistent dim
+    // commands exist. Every other frame, and the error glyphs, take the
+    // normal code below.
+    dim_scan_ = pat_.dim() && (pat_.mode() == DisplayMode::Persistent
+                               || pat_.mode() == DisplayMode::Oneshot);
+    if (dim_scan_) {
+        scan_planes_ = precompute_dim_data(pat_, scan_cfg_.dim_ns);
+        twopio_precompute(scan_planes_);
+        precomputed_base_us_ = base_on_us;
+        return;
+    }
+#endif
     if (scan_cfg_.mode != ScanMode::BankWindows) {
         scan_planes_ = precompute_bcm_data(pat_, base_on_us);
     } else if (pat_.mode() == DisplayMode::Triggered && scan_cfg_.trig_set) {
@@ -466,8 +579,40 @@ void Display::exit_error_display() {
     have_pattern_       = true;
     oneshot_pending_    = saved_oneshot_pending_;
     triggered_active_   = false;       // only non-Triggered patterns get here
+#if FRAME_FAST_PATH
+    pat_scanned_        = true;        // restored, not a newly queued frame
+#endif
     rebuild_scan_data();
 }
+
+
+#if FRAME_FAST_PATH
+// Is it time (within a short slice) for the next Persistent scan? show()
+// waits out the slice itself, so the scan still starts on the period. The
+// slice only has to be longer than one pass of update() with empty queues.
+bool Display::scan_due() {
+    const uint32_t kSliceUs = 30;
+    if (!pace_armed_) return true;
+    uint32_t since = time_us_32() - pace_start_us_;
+    return since + kSliceUs >= display_target_period_us;
+}
+#endif
+
+
+#if DIM_SCAN_TEST
+// One scan period of the dim scan: only the rows whose turn it is. The duty
+// byte is the number of lit periods in every 255 (row density). Every row's
+// accumulator steps before the first row is scanned, so a faulted row ends
+// the period without shifting the rows against each other.
+bool Display::dim_scan_frame() {
+    uint32_t lit = Dim::density_step_rows(dim_acc_, pat_.duty_cycle());
+    for (int r = 0; r < PANEL_SIZE; r++) {
+        if (!((lit >> r) & 1u)) continue;
+        if (!twopio_scan_row(r, scan_planes_)) return false;
+    }
+    return true;
+}
+#endif
 
 
 bool Display::show_row(int r) {
@@ -535,14 +680,36 @@ void Display::show() {
     // duty_cycle=1 vs duty_cycle=255 brightness ratio from the intended
     // ~260x to a useless ~4x.
 
+#if FRAME_FAST_PATH
+    // Test build: the wait is here, before the scan, measured from the start
+    // of the scan before it (display.h, pace_*), so the frame build that ran
+    // since then is inside the period. The first scan, and one that comes
+    // later than a period after the last, start at once.
+    if (pace_armed_) {
+        uint32_t since = time_us_32() - pace_start_us_;
+        uint32_t period = display_target_period_us;
+        if (since < period) busy_wait_us(period - since);
+    }
+#endif
     uint32_t t_start = time_us_32();
+#if DIM_SCAN_TEST && PANEL_CONSOLE
+    note_scan_start(t_start, pat_.mode() == DisplayMode::Persistent);
+#endif
 #if STAGE2_SELFTEST || PANEL_CONSOLE
     dwt_ensure();
     uint32_t c_start = m33_hw->dwt_cyccnt;   // cycle-precise scan-time start
 #endif
 
     // One DMA-fed two-PIO burst per row; core 1 only arms + polls.
-    if (!twopio_scan_frame(scan_planes_)) {
+#if DIM_SCAN_TEST
+    // Row density is for Persistent only. A Oneshot frame is shown once per
+    // frame received, every row, so its light stays locked to the frame rate.
+    bool frame_ok = (dim_scan_ && pat_.mode() == DisplayMode::Persistent)
+                  ? dim_scan_frame() : twopio_scan_frame(scan_planes_);
+#else
+    bool frame_ok = twopio_scan_frame(scan_planes_);
+#endif
+    if (!frame_ok) {
         // Faulted frame: twopio already aborted DMA + re-primed the SMs. Skip
         // this frame's period pad + scan-stats accounting (a timeout would skew
         // the timing stats) and let loop1() re-enter. twopio_get_timeouts()
@@ -560,6 +727,23 @@ void Display::show() {
     // Gray_16 duty_cycle=255 needs ~920 µs which is close to 1000 µs), skip
     // padding and let the scan rate degrade gracefully.
     uint32_t target = display_target_period_us;
+#if FRAME_FAST_PATH
+    // No wait after the scan (it is before the next one). The period in the
+    // stats is start to start for a Persistent pattern that is scanning in
+    // step, so a frame build that lengthens a period shows in them; for any
+    // other scan (a One-shot frame, the first scan after a pause) it is the
+    // time this scan claims, as before: the scan time, at least one period.
+    uint32_t since_last = t_start - pace_start_us_;
+    bool persistent = (pat_.mode() == DisplayMode::Persistent);
+    bool in_step = pace_armed_ && pace_persistent_ && persistent
+                && since_last < 4u * target;
+    uint32_t period_us = in_step ? since_last
+                                 : ((scan_us < target) ? target : scan_us);
+    pace_start_us_   = t_start;
+    pace_armed_      = true;
+    pace_persistent_ = persistent;
+    pat_scanned_     = true;
+#else
     if (scan_us < target) {
         uint32_t remaining = target - scan_us;
         busy_wait_us(remaining);
@@ -567,6 +751,7 @@ void Display::show() {
 
     uint32_t t_period_end = time_us_32();
     uint32_t period_us    = t_period_end - t_start;
+#endif
 
     // Update rolling stats. Single-writer (core 1 only); reader on core 0
     // tolerates the racy snapshot.

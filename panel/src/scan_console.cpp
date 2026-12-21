@@ -8,6 +8,12 @@
 #include "display.h"
 #include "display_scan_twopio.h"
 #include "bcm.h"
+#if PANEL_CONSOLE && DIM_SCAN_TEST
+#include <string.h>
+#include <pico/time.h>
+#include "message.h"
+#include "protocol.h"
+#endif
 
 static const char *const BANK_NAMES[Bank::kNumBanks] = {"violet", "blue", "green", "yellow"};
 
@@ -111,6 +117,12 @@ static void print_help() {
     Serial.println("  W<t0>,<t1>,<t2>,<t3>  windows in ns at duty 255 (T0 violet, T1 blue, T2 green,");
     Serial.println("             T3 yellow-orange); each 0..45000, sum <= 48000. Option B: W4200,5500,12700,22500");
     Serial.println("  S          frame timing since the last S (Persistent/Oneshot frames), then reset");
+#if DIM_SCAN_TEST
+    Serial.println("  X<hex>     LONE PANEL: one whole message as on the wire, in place of SPI (no reply over USB;");
+    Serial.println("             display commands and 0x04 0x05 0x07 0x08 only)");
+    Serial.println("  G<op>,<duty>,<rate>,<ms>[,<level>]  LONE PANEL: two half-lit Gray_16 frames in turn with");
+    Serial.println("             display command <op> (hex), <rate> frames/s for <ms> ms, then the S lines; rate 0 = one frame");
+#endif
     Serial.println("  ?          this help");
     Serial.println("Set the mode between arena runs: a command typed mid-stream can cost one frame.");
 }
@@ -138,8 +150,186 @@ static void print_scan_stats() {
     Serial.print("  JITTER="); Serial.print(jit);
     Serial.print("cyc/"); Serial.print(jit * 1000 / cpu);
     Serial.print("ns  row timeouts="); Serial.println(twopio_get_timeouts());
+#if DIM_SCAN_TEST
+    {
+        uint32_t bmin, bmax, bavg, bcount;
+        display_get_build_cycle_stats(bmin, bmax, bavg, bcount);
+        Serial.print("frame changes="); Serial.print(bcount);
+        Serial.print("  build cyc avg/min/max="); Serial.print(bavg);
+        Serial.print('/'); Serial.print(bmin);
+        Serial.print('/'); Serial.print(bmax);
+        Serial.print("  build avg us="); Serial.print(bavg / cpu);
+        Serial.print("  fast path="); Serial.println(FRAME_FAST_PATH ? 1 : 0);
+        uint32_t isum, imax, icount, igaps;
+        display_get_start_interval_stats(isum, imax, icount, igaps);
+        Serial.print("Persistent start-to-start us sum="); Serial.print(isum);
+        Serial.print("  n="); Serial.print(icount);
+        Serial.print("  avg="); Serial.print(icount ? (float)isum / (float)icount : 0.0f, 3);
+        Serial.print("  max="); Serial.print(imax);
+        Serial.print("  gaps="); Serial.println(igaps);
+    }
+#endif
     display_reset_scan_stats();
 }
+
+#if DIM_SCAN_TEST
+// ---- Lone panel on USB: console messages in place of SPI (scan_console.h) ----
+static uint8_t  s_inj[MESSAGE_MAXIMUM_SIZE];
+static size_t   s_inj_len = 0;            // a whole message waiting, 0 = none
+
+static bool     s_gen_on = false;
+static uint8_t  s_gen_op = 0, s_gen_duty = 0, s_gen_level = 15;
+static uint32_t s_gen_period_us = 0, s_gen_sent = 0, s_gen_late = 0;
+static uint64_t s_gen_next_us = 0, s_gen_end_us = 0;
+
+// One of the two frames of the source: Gray_16, 20 rows of 10 bytes (two
+// pixels a byte, layout order); frame 0 lights the left half, frame 1 the
+// right half, so the two together are a full frame half the time.
+static void gen_fill(Message &msg, int which) {
+    const uint8_t lit = (uint8_t)(s_gen_level * 0x11);
+    msg.set_num_bytes(HEADER_SIZE + 201);      // first: payload_at() clamps to it
+    msg.set_header_byte(command_protocol_version(s_gen_op));
+    msg.set_command_byte(s_gen_op);
+    for (size_t row = 0; row < PANEL_SIZE; row++) {
+        for (size_t b = 0; b < 10; b++) {
+            msg.payload_at(row * 10 + b) = ((b < 5) == (which == 0)) ? lit : 0x00;
+        }
+    }
+    msg.payload_at(200) = s_gen_duty;
+    msg.set_parity_bit();
+}
+
+bool usb_bridge_take(Message &msg) {
+    if (s_gen_on) {
+        uint64_t now = time_us_64();
+        // Frames are due at next, next + period, ... and only those before
+        // the end time are sent (rate x ms / 1000 frames). The last frame
+        // stays up (Persistent) until the next command.
+        if (s_gen_next_us >= s_gen_end_us) {
+            s_gen_on = false;
+            Serial.print("GEN done frames="); Serial.print(s_gen_sent);
+            Serial.print(" late="); Serial.println(s_gen_late);
+            print_scan_stats();
+            return false;
+        }
+        // A lone panel has nothing else for core 0 to do: wait here for the
+        // frame's time, so the frames are evenly spaced.
+        if (now > s_gen_next_us + 100) s_gen_late++;
+        while (time_us_64() < s_gen_next_us) tight_loop_contents();
+        s_gen_next_us += s_gen_period_us;
+        gen_fill(msg, (int)(s_gen_sent & 1u));
+        s_gen_sent++;
+        return true;
+    }
+    if (s_inj_len) {
+        memcpy(msg.data_ptr(), s_inj, s_inj_len);
+        msg.set_num_bytes(s_inj_len);
+        s_inj_len = 0;
+        return true;
+    }
+    return false;
+}
+
+// Commands a console message may carry: the ones answered with the 3-byte
+// confirmation only. A query (0x02, 0x06) or an ISP command arms an extended
+// reply, and Messenger::update() then waits, with no time limit, for an SPI
+// read that a lone panel never gets: the console would stop answering with
+// the last frame still lit. They stay refused until replies can go out over
+// USB.
+static bool inject_allowed(uint8_t cmd) {
+    switch (cmd) {
+        case CMD_ID_HOLD_SINGLE_LED:
+        case CMD_ID_SET_BANK_WINDOWS:
+        case CMD_ID_SET_TRIG_WINDOWS:
+        case CMD_ID_SET_PANEL_INFO:
+            return true;
+        default:
+            break;
+    }
+    // Display commands: Gray_2 0x10-0x13, Gray_16 0x30-0x37, stored frames
+    // 0x50-0x53 and 0x60-0x63.
+    return (cmd >= 0x10 && cmd <= 0x13) || (cmd >= 0x30 && cmd <= 0x37)
+        || (cmd >= 0x50 && cmd <= 0x53) || (cmd >= 0x60 && cmd <= 0x63);
+}
+
+static int hex_val(char h) {
+    return (h >= '0' && h <= '9') ? h - '0'
+         : (h >= 'a' && h <= 'f') ? h - 'a' + 10
+         : (h >= 'A' && h <= 'F') ? h - 'A' + 10 : -1;
+}
+
+// X<hex>: a whole message for the next Messenger::update().
+static void handle_inject(const char *p) {
+    size_t n = 0;
+    while (p[0] && p[1]) {
+        int hi = hex_val(p[0]), lo = hex_val(p[1]);
+        if (hi < 0 || lo < 0 || n >= sizeof(s_inj)) { Serial.println("ERR: X needs hex byte pairs, at most 300 bytes"); return; }
+        s_inj[n++] = (uint8_t)((hi << 4) | lo);
+        p += 2;
+    }
+    if (p[0] || n < MESSAGE_MINIMUM_SIZE) { Serial.println("ERR: X needs whole bytes, header and command at least"); return; }
+    if (!inject_allowed(s_inj[1])) {
+        Serial.println("ERR: X takes display commands and 0x04 0x05 0x07 0x08 only (no reply path over USB)");
+        return;
+    }
+    if (s_gen_on) { Serial.println("ERR: frame source running"); return; }
+    s_inj_len = n;
+    Serial.print("X queued bytes="); Serial.println((unsigned long)n);
+}
+
+// G<op>,<duty>,<rate>,<ms>[,<level>]: the frame source.
+static void handle_gen(const char *p) {
+    char *end = nullptr;
+    unsigned long op = strtoul(p, &end, 16);
+    unsigned long v[4] = {255, 0, 0, 15};
+    int got = 0;
+    bool bad = (end == p);                       // no command number
+    while (!bad && got < 4 && *end == ',') {
+        const char *start = end + 1;
+        v[got++] = strtoul(start, &end, 10);
+        if (end == start) bad = true;            // an empty field is not 0
+    }
+    if (bad || got < 3 || *end || op > 0xFF || v[0] > 255 || v[1] > 1000 || v[2] > 600000 || v[3] > 15) {
+        Serial.println("ERR: G<op hex>,<duty 0-255>,<rate 0-1000>,<ms>[,<level 0-15>]");
+        return;
+    }
+    auto it = PAYLOAD_SIZE_UMAP.find((uint8_t)op);
+    if (it == PAYLOAD_SIZE_UMAP.end() || it->second != 201) {
+        Serial.println("ERR: G takes a Gray_16 display command (30 31 34 35 ...)");
+        return;
+    }
+    if (s_gen_on) { Serial.println("ERR: frame source running"); return; }
+    s_gen_op = (uint8_t)op; s_gen_duty = (uint8_t)v[0]; s_gen_level = (uint8_t)v[3];
+    s_gen_sent = 0; s_gen_late = 0;
+    if (v[1] == 0) {                       // one frame, through the X path
+        static Message one;
+        gen_fill(one, 0);
+        memcpy(s_inj, one.data_ptr(), one.num_bytes());
+        s_inj_len = one.num_bytes();
+        Serial.println("G one frame queued");
+        return;
+    }
+    s_gen_period_us = (uint32_t)(1000000UL / v[1]);
+    display_reset_scan_stats();
+    s_gen_next_us = time_us_64() + 2000;
+    s_gen_end_us  = s_gen_next_us + (uint64_t)v[2] * 1000u;
+    s_gen_on = true;
+    Serial.print("GEN start op=0x"); Serial.print(s_gen_op, HEX);
+    Serial.print(" duty="); Serial.print(s_gen_duty);
+    Serial.print(" rate="); Serial.print(v[1]);
+    Serial.print(" ms="); Serial.println(v[2]);
+}
+#endif // DIM_SCAN_TEST
+
+#if DIM_SCAN_TEST
+// The text after the command letter (leading blanks skipped on both sides).
+static const char *buf_after_cmd(const char *buf) {
+    while (*buf == ' ' || *buf == '\t') buf++;
+    if (*buf) buf++;
+    while (*buf == ' ' || *buf == '\t') buf++;
+    return buf;
+}
+#endif
 
 static void handle_line(const char *buf) {
     String line(buf);
@@ -148,13 +338,21 @@ static void handle_line(const char *buf) {
     if (scan_console_command(line)) return;
     char c = line.charAt(0);
     if (c == 'S')                 { print_scan_stats(); return; }
+#if DIM_SCAN_TEST
+    if (c == 'X')                 { handle_inject(buf_after_cmd(buf)); return; }
+    if (c == 'G')                 { handle_gen(buf_after_cmd(buf)); return; }
+#endif
     if (c == '?' || c == 'h')     { print_help(); return; }
     Serial.print("ERR: unknown cmd '"); Serial.print(c); Serial.println("' (try ?)");
 }
 
 void panel_console_poll() {
     static uint32_t last_ms = 0;
+#if DIM_SCAN_TEST
+    static char     buf[640];   // X<hex>: a 203-byte frame is 407 characters
+#else
     static char     buf[64];
+#endif
     static size_t   len = 0;
     static bool     overflow = false;
 

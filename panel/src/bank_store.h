@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "bank_store_logic.h"
+#include "dim_logic.h"
 
 // Stored scan configuration (scan mode + bank-window table), Triggered table
 // and panel-info record, and the v3 commands 0x05 SET_BANK_WINDOWS, 0x06
@@ -45,6 +46,7 @@ bool handle_set_info(const uint8_t *payload);
 bool arm_reply(uint8_t page);
 bool response_pending();
 void service_pending();
+
 
 }  // namespace BankStore
 

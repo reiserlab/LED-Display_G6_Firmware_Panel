@@ -836,6 +836,9 @@ void setup1() {
 
     init_index_maps();
     precompute_scan_masks();
+#if FRAME_FAST_PATH
+    plane_build_init();          // pixel map of the fast plane builders (bcm.h)
+#endif
 
     // Dual-PIO (rows on PIO1 + columns on PIO0) + dual-DMA scanner.
     if (!twopio_init()) {

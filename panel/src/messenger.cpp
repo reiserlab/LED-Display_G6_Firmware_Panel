@@ -16,6 +16,9 @@
 #include "psram_store.h"
 #include "display.h"
 #include "protocol.h"
+#if PANEL_CONSOLE && DIM_SCAN_TEST
+#include "scan_console.h"
+#endif
 #include <Streaming.h>
 #include <cstdio>
 #include <cstdlib>
@@ -390,6 +393,31 @@ Messenger::Messenger(queue_t &display_queue, queue_t &error_request_queue)
             [this](Message &msg){this -> on_cmd_display_gray_16(msg);}
     });
 
+#if DIM_SCAN_TEST
+    // Test build: Gray_16 frames for the dim scan (dim_logic.h). Same payload
+    // and handler; Message::to_pattern() marks the Pattern.
+    cmd_umap_.insert( {
+            CMD_ID_DISPLAY_GRAY_16_DIM,
+            [this](Message &msg){this -> on_cmd_display_gray_16(msg);}
+    });
+
+    cmd_umap_.insert( {
+            CMD_ID_DISPLAY_GRAY_16_DIM_PERSIST,
+            [this](Message &msg){this -> on_cmd_display_gray_16(msg);}
+    });
+
+    // Dim frame in Triggered / Gated: accepted, shown dark (message.cpp).
+    cmd_umap_.insert( {
+            CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED,
+            [this](Message &msg){this -> on_cmd_display_gray_16(msg);}
+    });
+
+    cmd_umap_.insert( {
+            CMD_ID_DISPLAY_GRAY_16_DIM_GATED,
+            [this](Message &msg){this -> on_cmd_display_gray_16(msg);}
+    });
+#endif
+
     cmd_umap_.insert( {
             CMD_ID_ERROR_DISPLAY,
             [this](Message &msg){this -> on_cmd_error_display(msg);}
@@ -534,7 +562,14 @@ void Messenger::update() {
     }
 #endif
 
+#if PANEL_CONSOLE && DIM_SCAN_TEST
+    // Lone panel on USB (scan_console.h): a console message or the console's
+    // frame source takes the place of this SPI read. Everything below is the
+    // same for it as for a message received over SPI.
+    if (!usb_bridge_take(msg)) panel_spi_read(msg);
+#else
     panel_spi_read(msg);
+#endif
 
 #if REPLY_TAIL
     // The tail went out only if all five queued bytes were clocked.

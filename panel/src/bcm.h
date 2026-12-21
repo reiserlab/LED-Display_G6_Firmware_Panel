@@ -21,6 +21,7 @@
 
 #include <Arduino.h>
 #include "constants.h"
+#include "dim_logic.h"
 #include "pattern.h"
 
 // Target 1 kHz refresh. Per-row budget: 1 ms / 20 rows = 50 µs.
@@ -48,7 +49,12 @@ extern uint32_t cycles_per_us;
 
 // Most planes a row can have: 4 banks x 4 Gray_16 bit-planes in the
 // bank-window scan (LAB-286). Legacy scan uses 1 (Gray_2) or 4 (Gray_16).
+// The dim-scan test build needs 60 (dim_logic.h).
+#if DIM_SCAN_TEST
+constexpr int BCM_MAX_PLANES = Dim::kPlanes;
+#else
 constexpr int BCM_MAX_PLANES = 16;
+#endif
 
 // BCM precompute output. [schematic_row][plane][{pio_col_word, pio_delay}].
 // pio_col_word: 20-bit mask, 1 = col HIGH = ON under normal polarity.
@@ -89,6 +95,24 @@ int precompute_bcm_data(Pattern &pat, float base_on_us);
 // the 3.0 µs base; another base scales it by base_on_us / BCM_BASE_ON_US.
 // A window of 0 keeps that bank dark. Returns the planes per row (4 or 16).
 int precompute_bank_data(Pattern &pat, float base_on_us, const uint16_t window_ns[4]);
+
+#if DIM_SCAN_TEST
+// Dim scan (dim_logic.h): build bcm_plane_data[] for `pat` as 15 rounds of
+// four unit pulses (60 planes); a pixel at gray level g is lit in g rounds.
+// `table` is the dim unit table (unit width in ns); a table over the row
+// budget or with a reserved bit set is dark.
+// The duty byte is not used here (it is the row density, applied by
+// Display); duty 0 is still strict-off.
+// Returns the planes per row (Dim::kPlanes).
+int precompute_dim_data(Pattern &pat, const uint16_t table[4]);
+#endif
+
+#if FRAME_FAST_PATH
+// Test build: the bank-window and dim builders use the fast row builder
+// (plane_build.h). Call once from setup1(), after init_index_maps(); until
+// then those builders make dark frames.
+void plane_build_init();
+#endif
 
 // The BCM base ON time (µs) precompute_bcm_data() uses for `pat`: the
 // Triggered base for Triggered patterns, bcm_base_on_us otherwise.

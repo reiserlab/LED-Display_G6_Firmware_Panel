@@ -6,6 +6,11 @@
 #include <stdint.h>
 #include <unordered_map>
 
+// Dim-scan bench test build (dim_logic.h): two more display commands.
+#ifndef DIM_SCAN_TEST
+#define DIM_SCAN_TEST 0
+#endif
+
 // Protocol versions (header byte bits 0..6; bit 7 is parity)
 extern const uint8_t CMD_PROTOCOL_V1;
 extern const uint8_t CMD_PROTOCOL_V2;   // PSRAM-backed display (LAB-41/42)
@@ -44,6 +49,17 @@ enum CommandId: uint8_t {
     CMD_ID_DISPLAY_GRAY_16_PERSIST    = 0x31,   // Persistent
     CMD_ID_DISPLAY_GRAY_16_TRIGGERED  = 0x32,   // Triggered
     CMD_ID_DISPLAY_GRAY_16_GATED      = 0x33,   // Gated
+#if DIM_SCAN_TEST
+    // Test build: the same frame, shown with the dim scan (dim_logic.h).
+    // The One-shot / Persistent command + 4; payload as 0x30 / 0x31.
+    CMD_ID_DISPLAY_GRAY_16_DIM          = 0x34, // Oneshot, dim scan
+    CMD_ID_DISPLAY_GRAY_16_DIM_PERSIST  = 0x35, // Persistent, dim scan (duty byte = row density)
+    // The controller writes its display mode into the low 2 bits of every
+    // frame command, so a dim frame arrives as 0x36 / 0x37 in Triggered /
+    // Gated. There is no dim scan for those modes: accepted and shown dark.
+    CMD_ID_DISPLAY_GRAY_16_DIM_TRIGGERED = 0x36, // dark
+    CMD_ID_DISPLAY_GRAY_16_DIM_GATED     = 0x37, // dark
+#endif
 
     // V1 panel-error display: panel renders a predefined error-glyph pattern
     // from the firmware-baked flash blob. Payload is a 24-bit LE slot index
@@ -168,7 +184,7 @@ enum class DisplayMode : uint8_t {
     Persistent = 1,
     Triggered  = 2,
     Gated      = 3,
-    // Not a wire mode (no opcode has low nibble 4): the v3 0x04 debug command
+    // Not a wire mode (the wire mode is an opcode's low 2 bits, 0 to 3): the v3 0x04 debug command
     // queues a Pattern in this mode to hold one LED on without scanning.
     Static     = 4,
 };

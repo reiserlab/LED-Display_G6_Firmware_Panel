@@ -27,6 +27,14 @@ class Pattern {
         DisplayMode mode();
         void set_mode(DisplayMode mode);
 
+#if DIM_SCAN_TEST
+        // Test build (dim_logic.h): this frame is shown with the dim scan.
+        // Set only by the dim display commands; every other source of a
+        // Pattern leaves it false.
+        bool dim() const { return dim_; }
+        void set_dim(bool dim) { dim_ = dim; }
+#endif
+
         PixelMatrix &matrix();
 
         // DisplayMode::Static only (v3 0x04 debug hold): the one LED to hold
@@ -47,6 +55,9 @@ class Pattern {
         uint8_t  static_col_ = 0;
         uint16_t static_hold_ms_ = 0;
         uint32_t static_token_ = 0;
+#if DIM_SCAN_TEST
+        bool     dim_ = false;
+#endif
 };
 
 #endif

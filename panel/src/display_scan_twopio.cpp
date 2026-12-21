@@ -353,6 +353,30 @@ void twopio_precompute(int nplanes) {
     if (nplanes > BCM_MAX_PLANES) nplanes = BCM_MAX_PLANES;
     const uint32_t ALL_ROWS_OFF_20  = 0xFFFFFu;   // 20-bit, all rows HIGH = OFF
     const uint32_t ROW_SAFETY_MARGIN = 10;        // PIO cycles of overshoot
+#if DIM_SCAN_TEST
+    // dim_logic.h computes the row length from the same two numbers.
+    static_assert(TWOPIO_COL_OVERHEAD == Dim::kPlaneOverheadCycles, "dim row budget: plane overhead");
+    static_assert(ROW_SAFETY_MARGIN == Dim::kRowMarginCycles, "dim row budget: row margin");
+#endif
+#if FRAME_FAST_PATH
+    // Test build: every builder in bcm.cpp writes the same delay words in all
+    // 20 rows (they depend on the table, duty and gray level, not on the
+    // pixels), so the row hold is summed once, from row 0, and not 20 times
+    // over up to 60 planes on every frame change. A builder with per-row
+    // delays would need the per-row sum below again.
+    uint32_t total_col_cycles = 0;
+    for (int p = 0; p < nplanes; p++) {
+        total_col_cycles += bcm_plane_data[0][p][1] + TWOPIO_COL_OVERHEAD;
+    }
+    total_col_cycles += ROW_SAFETY_MARGIN;
+    const uint32_t hold = (total_col_cycles > TWOPIO_ROW_OVERHEAD)
+                        ? (total_col_cycles - TWOPIO_ROW_OVERHEAD) : 1;
+    for (int r = 0; r < PANEL_SIZE; r++) {
+        // Inverted one-hot on the GP20 base (ROW_PIN[r]-20 → bit 0..19).
+        row_data[r * 2 + 0] = ALL_ROWS_OFF_20 & ~(1UL << (ROW_PIN[r] - 20));
+        row_data[r * 2 + 1] = hold;
+    }
+#else
     for (int r = 0; r < PANEL_SIZE; r++) {
         // Inverted one-hot on the GP20 base (ROW_PIN[r]-20 → bit 0..19).
         row_data[r * 2 + 0] = ALL_ROWS_OFF_20 & ~(1UL << (ROW_PIN[r] - 20));
@@ -365,6 +389,7 @@ void twopio_precompute(int nplanes) {
         row_data[r * 2 + 1] = (total_col_cycles > TWOPIO_ROW_OVERHEAD)
                             ? (total_col_cycles - TWOPIO_ROW_OVERHEAD) : 1;
     }
+#endif
 }
 
 // Block until the in-flight row burst completes, or timeout. The col-DMA
