@@ -4,8 +4,10 @@
     python3 floor2_oneshot_analysis.py
 
 Reads dim-scan-data/floor2-oneshot_20261221.jsonl (written by the 10-10 session's floor2_oneshot.py, copied
-byte for byte). Each record is one sensor reading: lit reads, a dark before and after, the gain and the
-integration time. O1 = on the range2 image before the flash, O2 to O5 = on floor2.
+byte for byte) and, if it is there, floor2-repeats_20261221.jsonl (the repeats of 08:01 to 08:16: R1 range 4,
+O4 dark bytes, R3 two unequal patterns in turn, R4 the sensor's two gains). Each record is one sensor
+reading: lit reads, a dark before and after, the gain and the integration time. O1 = on the range2 image
+before the flash, everything else on floor2.
 
 Every number printed here is made from lit_raw, dark0, dark1, gain and tint_ms:
     value = (mean of the lit reads - mean of the two darks) / (gain x tint_ms)
@@ -36,12 +38,8 @@ O4_LABELS = ("One-shot 200 /s level 15 last byte 7, expect dark", "One-shot 200 
 O5_LABELS = [f"{what} range {rg}" for rg in (0, 5, 6) for what in ("still pattern 0", "still pattern 1", "two patterns in turn")]
 
 
-def main():
-    recs = [json.loads(line) for line in open(LOG)]
-    reads = [r for r in recs if "step" in r]
-    integrity, invalid, limits, notrun = [], [], [], []
-
-    # ---- every value from the raw reads; stored values only checked ----
+def prep(reads, integrity):
+    """Every value from the raw reads; the stored values are only checked against them."""
     for r in reads:
         unit = r["gain"] * r["tint_ms"]
         r["v"], r["counts"] = {}, {}
@@ -57,6 +55,14 @@ def main():
         d0, d1 = r["dark0"]["vis"], r["dark1"]["vis"]
         r["changed"] = abs(d0 - d1) > DARK_STEP
         r["background"] = (not r["changed"]) and max(d0, d1) > DARK_LIMIT
+
+
+def main():
+    recs = [json.loads(line) for line in open(LOG)]
+    reads = [r for r in recs if "step" in r]
+    integrity, invalid, limits, notrun = [], [], [], []
+
+    prep(reads, integrity)
 
     # ---- inventory: each expected reading once ----
     by = {}
@@ -189,6 +195,7 @@ def main():
                   + f"; darks {', '.join(str(round(r['dark0']['vis'])) + ' / ' + str(round(r['dark1']['vis'])) for r in three)}")
 
     soak_level1()
+    repeats(by, panels[-1] if panels else None, integrity, invalid, limits)
     late = [r["late"] for r in reads]
     print(f"\nlate sends above 4 in one reading: {sum(1 for x in late if x > 4)} of {len(reads)} readings; the most: {max(late)}")
     print(f"panel read-backs in the log: {len(panels)} (at {', '.join(r['time'] for r in panels)})")
@@ -219,6 +226,159 @@ def main():
     for x in limits:
         print("    " + x)
     return 1 if integrity else (2 if (invalid or notrun or limits) else 0)
+
+
+PANEL_FIELDS = ("ck", "errors_shown", "frames_skipped", "msg_count", "p0", "p1", "queue_drops", "scan_faults", "temp")
+GAIN_OF_STEP = {4: 32, 5: 128}
+HALVES = ("still half lit", "still quarter lit", "half and quarter in turn")
+
+
+def repeats(first, before, integrity, invalid, limits):
+    """The repeat run of 08:01 to 08:16 on floor2 (panel 3, One-shot 200 /s). `first` = the readings of the
+    first log, `before` = its last panel read-back."""
+    path = os.path.join(HERE, "dim-scan-data", "floor2-repeats_20261221.jsonl")
+    if not os.path.exists(path):
+        print("\n(no repeat log)")
+        return
+    recs = [json.loads(line) for line in open(path)]
+    reads = [r for r in recs if "step" in r]
+    prep(reads, integrity)
+
+    # ---- inventory: each expected reading once, stored with the settings it was asked for ----
+    exp = {}
+    for n in (1, 2, 3):
+        for lv in (15, 1):
+            exp[f"One-shot 200 /s range 4 level {lv} repeat {n}"] = {"step": "R1", "range": 4, "level": lv, "sensor_step": 5}
+    for byte in (7, 255):
+        exp[f"One-shot 200 /s level 15 last byte {byte}, expect dark"] = {"step": "O4", "range": byte, "level": 15, "sensor_step": 5}
+    for rg, st in ((0, 4), (5, 5), (6, 5)):
+        for name in HALVES:
+            exp[f"{name} range {rg}"] = {"step": "R3", "range": rg, "sensor_step": st}
+    for rg, lv, st in ((0, 15, 4), (0, 7, 4), (0, 7, 5), (1, 15, 4), (1, 15, 5)):
+        exp[f"One-shot 200 /s range {rg} level {lv} sensor step {st}"] = {"step": "R4", "range": rg, "level": lv, "sensor_step": st}
+    lab = {}
+    for r in reads:
+        if r["label"] in lab:
+            integrity.append(f"repeat log: {r['label']} is there twice: not chosen between")
+        lab[r["label"]] = r
+    missing = [e for e in exp if e not in lab]
+    extra = [k for k in lab if k not in exp]
+    if missing or extra:
+        integrity.append(f"repeat log: readings missing {missing}, not expected {extra}")
+    if missing:
+        print("\nREPEATS: the log does not hold every expected reading; not evaluated")
+        return
+    usable = True
+    for e, want in exp.items():
+        r = lab[e]
+        want = dict(want, fps=200, gain=GAIN_OF_STEP[want["sensor_step"]])
+        bad = {k: (r.get(k, "missing"), v) for k, v in want.items() if r.get(k, "missing") != v}
+        if bad:
+            integrity.append(f"repeat log: {e}: stored settings (stored, expected): {bad}")
+        if want["step"] != "O4" and min(r["counts"][c] for c in CH) <= 0:
+            integrity.append(f"repeat log: {e}: no net light in a channel; ratios not made")
+            usable = False
+        if r["changed"]:
+            invalid.append(f"{r['time']} {r['step']} {r['label']} (dark {r['dark0']['vis']:.0f} / {r['dark1']['vis']:.0f})")
+    if not usable:
+        print("\nREPEATS: a reading has no net light; not evaluated")
+        return
+
+    def mark(*rs):
+        return "   NOT VALID (a dark changed)" if any(r["changed"] for r in rs) else ""
+
+    def row(a, b, k=1.0):
+        return "  ".join(f"{k * a['v'][c] / b['v'][c]:7.4f}" for c in CH)
+
+    print("\nREPEATS on floor2 (08:01 to 08:16). Darks of 19 to 132 counts (arena uncovered), subtracted; a VIS dark that")
+    print(f"changed by more than {DARK_STEP} counts during a reading makes it not valid (the bench script: 20 counts or 2 % of the signal):")
+    for r in reads:
+        if r["changed"]:
+            print(f"  NOT VALID: {r['time']} {r['label']}: dark {r['dark0']['vis']:.0f} / {r['dark1']['vis']:.0f}, net VIS {r['counts']['vis']:.0f}")
+    # the darks by channel: half the change of a channel's dark is what the choice of dark can move its net by
+    worst = max(((abs(r["dark1"][c] - r["dark0"][c]) / 2 / r["counts"][c], r["label"], c) for r in reads
+                 if r["step"] in ("R1", "R4") for c in CH), key=lambda t: t[0])
+    print(f"  darks by channel, R1 and R4: the largest half-change of a dark against its net light is {100 * worst[0]:.2f} % ({worst[1]}, {NAME[worst[2]]})")
+
+    print("  R1, range 4, three repeats. Against O1 (range2, 07:13): limit 2 %, VIS and each channel, both levels.")
+    print("                                       " + "  ".join(f"{NAME[c]:>7s}" for c in CH))
+    o1 = {15: first[("O1", 200, 4, 15)], 1: first[("O1", 200, 4, 1)]}
+    for n in (1, 2, 3):
+        rr = {lv: lab[f"One-shot 200 /s range 4 level {lv} repeat {n}"] for lv in (15, 1)}
+        print(f"    {n}: level 1 x 15 / level 15     {row(rr[1], rr[15], 15)}   (level 1: {rr[1]['counts']['vis']:.0f} net VIS counts, "
+              f"{rr[1]['counts']['F1_405']:.0f} at 405; half-change of its darks against the net light: "
+              + " ".join(f"{100 * abs(rr[1]['dark1'][c] - rr[1]['dark0'][c]) / 2 / rr[1]['counts'][c]:.1f}" for c in CH) + " %)" + mark(rr[1], rr[15]))
+        for lv in (15, 1):
+            if o1[lv]["sensor_step"] != rr[lv]["sensor_step"]:
+                integrity.append(f"R1 repeat {n} level {lv}: not at the sensor step of its O1 reference")
+            q = {c: rr[lv]["v"][c] / o1[lv]["v"][c] for c in CH}
+            bad = [f"{NAME[c]} {q[c]:.4f}" for c in q if abs(q[c] - 1) > 0.02]
+            valid = not (rr[lv]["changed"] or o1[lv]["changed"])
+            print(f"    {n}: level {lv:2d} / O1 (range2)        {row(rr[lv], o1[lv])}" + (f"   outside 2 %: {', '.join(bad)}" if bad else "")
+                  + mark(rr[lv], o1[lv]))
+            if bad and valid:
+                limits.append(f"R1 repeat {n}, range 4 level {lv} against O1 (range2): " + ", ".join(bad))
+
+    for byte in (7, 255):
+        r = lab[f"One-shot 200 /s level 15 last byte {byte}, expect dark"]
+        if not r["changed"] and abs(r["counts"]["vis"]) >= DARK_LIMIT:
+            limits.append(f"repeat O4 last byte {byte}: {r['counts']['vis']:.0f} net counts")
+        print(f"  O4 last byte {byte}: net VIS {r['counts']['vis']:.1f} counts (dark {r['dark0']['vis']:.0f} / {r['dark1']['vis']:.0f}; "
+              f"limit {DARK_LIMIT} counts)" + mark(r))
+
+    print("  R3, a half-lit and a quarter-lit frame in turn against the mean of the two stills (limit 1 %). The mean light")
+    print("  cannot show the order of the frames or that each was shown once:")
+    for rg in (0, 5, 6):
+        h, q4, two = (lab[f"{name} range {rg}"] for name in HALVES)
+        mean = (h["v"]["vis"] + q4["v"]["vis"]) / 2
+        ratio = two["v"]["vis"] / mean
+        line = (f"    range {rg}: quarter / half = {q4['v']['vis'] / h['v']['vis']:.4f}; two in turn / mean of the stills = {ratio:.4f}; "
+                f"one frame only would read {h['v']['vis'] / mean:.3f} or {q4['v']['vis'] / mean:.3f}")
+        if h["changed"] or q4["changed"] or two["changed"]:
+            # not graded: show how far the choice of dark moves the ratio (each reading with its dark before or after)
+            def net(r, i):
+                return sum(x["vis"] for x in r["lit_raw"]) / len(r["lit_raw"]) - r[f"dark{i}"]["vis"]
+            alts = [net(two, i) / ((net(h, j) + net(q4, k)) / 2) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+            line += f"   NOT GRADED (a dark changed): {min(alts):.4f} to {max(alts):.4f} by the choice of dark"
+        elif abs(ratio - 1) > 0.01:
+            limits.append(f"R3 range {rg}: two in turn / mean of the stills = {ratio:.4f}")
+        print(line)
+
+    g = {(rg, lv, st): lab[f"One-shot 200 /s range {rg} level {lv} sensor step {st}"]
+         for rg, lv, st in ((0, 15, 4), (0, 7, 4), (0, 7, 5), (1, 15, 4), (1, 15, 5))}
+    print("  R4, the same light at the sensor's gain 32 (step 4) and gain 128 (step 5):   " + "  ".join(f"{NAME[c]:>7s}" for c in CH))
+    for name, a, b, k in (("range 0 level 7:  gain 128 / gain 32", g[0, 7, 5], g[0, 7, 4], 1.0),
+                          ("range 1 level 15: gain 128 / gain 32", g[1, 15, 5], g[1, 15, 4], 1.0),
+                          ("range 1 x 2 / range 0, level 15, both at gain 32", g[1, 15, 4], g[0, 15, 4], 2.0),
+                          ("range 0: level 7 x 15 / 7 / level 15, gain 32", g[0, 7, 4], g[0, 15, 4], 15 / 7),
+                          ("range 1 level 15 / range 0 level 7, gain 32", g[1, 15, 4], g[0, 7, 4], 1.0)):
+        print(f"    {name:50s} {row(a, b, k)}   ({a['counts']['vis'] / 655.35:.0f} % and {b['counts']['vis'] / 655.35:.0f} % of full scale)" + mark(a, b))
+
+    # ---- the panel read-back at the end, against the last one of the first log ----
+    panels = [r for r in recs if "panels" in r]
+    print(f"  panel read-backs in the repeat log: {len(panels)}")
+    if len(panels) != 1 or before is None:
+        integrity.append(f"repeat log: {len(panels)} panel read-backs, 1 expected (at the end); or no read-back in the first log")
+        return
+    now = panels[0]["panels"]
+    if sorted(now) != sorted(before["panels"]) or len(now) != 20:
+        integrity.append("repeat log: the read-back does not hold the 20 panels of the first log")
+        return
+    lacking = [(p, k) for p in now for k in PANEL_FIELDS if k not in now[p]]
+    if lacking:
+        integrity.append(f"repeat log: read-back fields missing: {lacking}")
+        return
+    counts = {p: v for p, v in now.items() if v["scan_faults"] or v["queue_drops"] or v["frames_skipped"] or v["errors_shown"]}
+    diff = [(p, k, before["panels"][p].get(k), now[p].get(k)) for p in sorted(now, key=int) for k in sorted(set(now[p]) | set(before["panels"][p]))
+            if k not in ("msg_count", "temp", "samples") and before["panels"][p].get(k) != now[p].get(k)]
+    msgs = sorted({now[p]["msg_count"] - before["panels"][p]["msg_count"] for p in now})
+    print(f"  {before['time']} (first log) -> {panels[0]['time']}: panels with a fault, drop, skip or error count: {sorted(counts) or 'none'}; changed fields "
+          f"(not message counts or temperature): {diff}; messages more per panel: {msgs}; panel 3 checksum 0x{now['3']['ck']:04X}")
+    if counts or diff:
+        limits.append(f"repeat read-back {panels[0]['time']}: counters {sorted(counts)}, fields changed since {before['time']}: {diff}")
+    if msgs[0] <= 0:
+        limits.append(f"repeat read-back {panels[0]['time']}: a message count did not rise since {before['time']} (a reboot): {msgs}")
+    print(f"  late sends above 4 in one reading: {sum(1 for r in reads if r['late'] > 4)} of {len(reads)}; the most: {max(r['late'] for r in reads)}")
 
 
 def soak_level1():
