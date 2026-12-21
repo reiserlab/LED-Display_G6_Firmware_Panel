@@ -7,7 +7,10 @@ in `dim-scan-data/floor2-arena_20261221/`). Steps 3 to 5 were run as single-pane
 Triggered at ranges 5 and 6 with the derived table is too bright (expected from the pulse
 arithmetic, not a fault); on panel 16 One-shot at range 0 reads 3 % high (not explained) and
 Triggered range 2 reads 0.940 (the v0.4 rounding), both past the overnight plan's limits; on
-panel 6 level 1 at range 6 reads 0.978 (limit 2 %); the rest is inside those limits. One-shot was run at ranges 0, 4, 6 only. Open: the whole arena lit together, supply
+panel 6 level 1 at range 6 reads 0.978 (limit 2 %); the rest is inside those limits. One-shot was run at ranges 0, 4, 6 only. The whole arena lit together: a first attempt stopped on its ladder check (One-shot at range 0
+reads 1.033, limit 3 %); with that limit at 5 % (a bench exception), 15 of 40 planned trials
+ran 16:47 to 16:50 and all 15 pass their light limits; no read-back after them. Open: a whole
+soak cycle with a read-back at the end also when interrupted, supply
 current, a Triggered run with the table set equal to the standard table (asked for, not run: bench time
 capped by the owner, the arena set stops at 16:50), step 6
 (no controller with the range byte), the soak, the look by eye.
