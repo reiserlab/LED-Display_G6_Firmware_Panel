@@ -7,7 +7,7 @@
 #include "isp.h"
 #include "diag.h"
 #include "bank_store.h"
-#include "bcm.h"
+#include "scan_build.h"
 #include "single_led_logic.h"
 #include "reply_tail_logic.h"
 #include "display_scan_twopio.h"
@@ -16,6 +16,9 @@
 #include "psram_store.h"
 #include "display.h"
 #include "protocol.h"
+#if PANEL_CONSOLE
+#include "scan_console.h"
+#endif
 #include <Streaming.h>
 #include <cstdio>
 #include <cstdlib>
@@ -53,7 +56,7 @@ uint32_t diag_psram_idx_hist[psram_store::FRAME_COUNT] = {0};
 
 inline bool diag_is_psram_display_cmd(uint8_t cmd) {
     return (cmd >= CMD_ID_DISPLAY_PSRAM      && cmd <= CMD_ID_DISPLAY_PSRAM_GATED) ||
-           (cmd >= CMD_ID_DISPLAY_PSRAM_DUTY && cmd <= CMD_ID_DISPLAY_PSRAM_DUTY_GATED);
+           (cmd >= CMD_ID_DISPLAY_PSRAM_RANGE && cmd <= CMD_ID_DISPLAY_PSRAM_RANGE_GATED);
 }
 
 uint16_t diag_expected_len(uint8_t cmd) {
@@ -163,7 +166,7 @@ void diag_dump() {
 // streaming reception stays production-identical. Lets us run this build as one
 // panel in the live arena and correlate a timing anomaly with a visible glitch.
 // Fields (all per-window unless noted): dmsg=frames this window, rate=frame/s,
-// cmd=last opcode, duty=last GS2/GS16 duty_cycle, rej=reject delta, skip=drain-
+// cmd=last opcode, range=last GS2/GS16 range, rej=reject delta, skip=drain-
 // to-latest drops (delta,total), to=two-PIO self-heal timeouts (delta,total),
 // scans=scan count, per_us/scan_us = period & burst avg/min/max (jitter).
 bool     hb_enabled     = true;
@@ -174,7 +177,7 @@ uint32_t hb_last_reject = 0;
 uint32_t hb_last_to     = 0;
 uint32_t hb_last_skip   = 0;
 uint8_t  diag_last_cmd  = 0;
-int      diag_last_duty = -1;
+int      diag_last_range = -1;
 
 void diag_heartbeat() {
     if (!hb_enabled) return;
@@ -207,11 +210,11 @@ void diag_heartbeat() {
 
     char b[320];
     diag_emit(b, snprintf(b, sizeof(b),
-        "HB t=%lu win=%lu dmsg=%lu rate=%luHz cmd=0x%02X duty=%d rej=%lu "
+        "HB t=%lu win=%lu dmsg=%lu rate=%luHz cmd=0x%02X range=%d rej=%lu "
         "skip=%lu/%lu to=%lu/%lu scans=%lu per_us=%lu/%lu/%lu scan_us=%lu/%lu/%lu "
         "rowmax=%luus@r%lu allmax=%luus@r%lu\r\n",
         (unsigned long)now, (unsigned long)elapsed, (unsigned long)d_msgs,
-        (unsigned long)rate, (unsigned)diag_last_cmd, diag_last_duty,
+        (unsigned long)rate, (unsigned)diag_last_cmd, diag_last_range,
         (unsigned long)d_rej, (unsigned long)d_skip, (unsigned long)skip_t,
         (unsigned long)d_to, (unsigned long)to_t, (unsigned long)ss.count,
         (unsigned long)per_avg, (unsigned long)per_mn, (unsigned long)ss.period_us_max,
@@ -242,7 +245,7 @@ void diag_heartbeat() {
 // Service one-shot host commands (input only, no TX): 'd' dump, 'z' zero,
 // 'H' toggle heartbeat, 'm' timestamped marker (type when a glitch is seen).
 int diag_local_slot = -1;   // pending bench 'F' request (slot), -1 = none
-int diag_local_duty = 255;
+int diag_local_range = 0;
 void diag_service_commands() {
     while (Serial.available()) {
         int c = Serial.read();
@@ -267,7 +270,7 @@ void diag_service_commands() {
         // 'X<k>': scripted query / reply-read exchanges; the second reply read
         // stops k bytes short. 'R': print the captured CIPO bytes.
         else if (c == 'X') { panel_spi_debug_script((uint8_t)Serial.parseInt()); }
-        // 'T<nbytes>,<gap_ms>': five self-sent duty blocks, CIPO captured.
+        // 'T<nbytes>,<gap_ms>': five self-sent display blocks, CIPO captured.
         else if (c == 'T') { int n = (int)Serial.parseInt();
                              int g = (int)Serial.parseInt();
                              panel_spi_debug_blocks((uint8_t)n, (uint16_t)g); }
@@ -301,13 +304,13 @@ void diag_service_commands() {
         }
         // 'P': the scan data core 1 last built, to check which window table
         // a pattern uses without a trigger source: per plane, the PIO delay
-        // (cycles; lit time = delay + 5) and the OR of all rows' column words.
+        // (cycles; lit time = delay + 2) and the OR of all rows' column words.
         else if (c == 'P') {
             Serial.print("PLANES cyc_per_us="); Serial.print((unsigned long)cycles_per_us);
-            for (int q = 0; q < BCM_MAX_PLANES; q++) {
+            for (int q = 0; q < SCAN_PLANES; q++) {
                 uint32_t wor = 0;
-                for (int r = 0; r < PANEL_SIZE; r++) wor |= bcm_plane_data[r][q][0];
-                Serial.print(' '); Serial.print((unsigned long)bcm_plane_data[0][q][1]);
+                for (int r = 0; r < PANEL_SIZE; r++) wor |= Scan::plane_columns(scan_plane_data[r][q]);
+                Serial.print(' '); Serial.print((unsigned long)Scan::plane_delay(scan_plane_data[0][q]));
                 Serial.print(':'); Serial.print((unsigned long)wor, HEX);
             }
             Serial.println();
@@ -324,10 +327,10 @@ void diag_service_commands() {
             }
         }
 #endif
-        // Bench only: 'F<slot>,<duty>' shows a PSRAM demo frame (Persistent)
+        // Bench only: 'F<slot>,<range>' shows a PSRAM demo frame (Persistent)
         // with no SPI master, so scan timing can be measured on a lone panel.
         else if (c == 'F') { diag_local_slot = (int)Serial.parseInt();
-                             diag_local_duty = (int)Serial.parseInt(); }
+                             diag_local_range = (int)Serial.parseInt(); }
     }
     diag_heartbeat();
 }
@@ -396,7 +399,7 @@ Messenger::Messenger(queue_t &display_queue, queue_t &error_request_queue)
     });
 
     // V2 (header 0x02/0x82) PSRAM display. All eight opcodes share one handler;
-    // it derives mode from the low nibble and explicit-vs-implicit duty from the
+    // it derives mode from the low nibble and explicit-vs-implicit range from the
     // high nibble (0x5x implicit / 0x6x explicit).
     cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM,
             [this](Message &msg){this -> on_cmd_display_psram(msg);} });
@@ -406,13 +409,13 @@ Messenger::Messenger(queue_t &display_queue, queue_t &error_request_queue)
             [this](Message &msg){this -> on_cmd_display_psram(msg);} });
     cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_GATED,
             [this](Message &msg){this -> on_cmd_display_psram(msg);} });
-    cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_DUTY,
+    cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_RANGE,
             [this](Message &msg){this -> on_cmd_display_psram(msg);} });
-    cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_DUTY_PERSIST,
+    cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_RANGE_PERSIST,
             [this](Message &msg){this -> on_cmd_display_psram(msg);} });
-    cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_DUTY_TRIGGERED,
+    cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_RANGE_TRIGGERED,
             [this](Message &msg){this -> on_cmd_display_psram(msg);} });
-    cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_DUTY_GATED,
+    cmd_umap_.insert( { CMD_ID_DISPLAY_PSRAM_RANGE_GATED,
             [this](Message &msg){this -> on_cmd_display_psram(msg);} });
 
     // V3 (header 0x03/0x83) diagnostics query: arms an extended reply that is
@@ -534,7 +537,14 @@ void Messenger::update() {
     }
 #endif
 
+#if PANEL_CONSOLE
+    // Lone panel on USB (scan_console.h): a console message or the console's
+    // frame source takes the place of this SPI read. Everything below is the
+    // same for it as for a message received over SPI.
+    if (!usb_bridge_take(msg)) panel_spi_read(msg);
+#else
     panel_spi_read(msg);
+#endif
 
 #if REPLY_TAIL
     // The tail went out only if all five queued bytes were clocked.
@@ -558,7 +568,7 @@ void Messenger::update() {
         diag_service_commands();
         if (diag_local_slot >= 0) {
             if (psram_store::load((uint16_t)diag_local_slot, pat_,
-                                  DisplayMode::Persistent, diag_local_duty)) {
+                                  DisplayMode::Persistent, diag_local_range)) {
                 queue_try_add(&display_queue_, &pat_);
             }
             diag_local_slot = -1;
@@ -612,13 +622,13 @@ void Messenger::update() {
         diag_msgs++;
         diag_cmd_hist[cmd_id]++;
         // LAB-43: remember what content is on the panel so the heartbeat can
-        // correlate a glitch with the current mode/gray/duty. duty_cycle is the
+        // correlate a glitch with the current mode/gray/range. range is the
         // last payload byte: GS2 (0x10-0x13) at index 50, GS16 (0x30-0x33) at
         // index 200. Only read on a length-valid frame.
         diag_last_cmd = cmd_id;
         if (length_ok) {
-            if (cmd_id >= 0x10 && cmd_id <= 0x13)      diag_last_duty = msg.payload_at(50);
-            else if (cmd_id >= 0x30 && cmd_id <= 0x33) diag_last_duty = msg.payload_at(200);
+            if (cmd_id >= 0x10 && cmd_id <= 0x13)      diag_last_range = msg.payload_at(50);
+            else if (cmd_id >= 0x30 && cmd_id <= 0x33) diag_last_range = msg.payload_at(200);
         }
         uint8_t flags = 0;
         if (!parity_ok)   { diag_parity_fail++;   flags |= 1; }
@@ -784,7 +794,7 @@ void Messenger::on_cmd_display_gray_16(Message &msg) {
 
 void Messenger::on_cmd_display_psram(Message &msg) {
     // V2 PSRAM display. Payload is a 16-bit LE frame index; the 0x6x variants
-    // append an explicit duty_cycle byte. Mode comes from the command's low
+    // append an explicit range byte. Mode comes from the command's low
     // nibble (0 Oneshot / 1 Persistent / 2 Triggered / 3 Gated). The frame is
     // read from PSRAM, decoded into pat_, and queued for core 1 — identical
     // downstream path to a V1 live Gray_16 frame.
@@ -794,12 +804,12 @@ void Messenger::on_cmd_display_psram(Message &msg) {
     uint16_t index = (uint16_t)msg.payload_at(0)
                    | ((uint16_t)msg.payload_at(1) << 8);
 
-    int duty_override = -1;
+    int range_override = -1;
     if ((cmd & 0xF0) == 0x60) {
-        duty_override = (int)msg.payload_at(2);
+        range_override = (int)msg.payload_at(2);
     }
 
-    if (!psram_store::load(index, pat_, mode, duty_override)) {
+    if (!psram_store::load(index, pat_, mode, range_override)) {
         // Out-of-range index / store unavailable → invalid-index panel error.
         raise_error(PREDEF_SLOT_PE05);
         return;
@@ -902,7 +912,7 @@ void Messenger::on_cmd_error_display(Message &msg) {
 
 //Pattern pat;
 //pat.set_gray_level(GrayLevel::Gray_2);
-//pat.set_duty_cycle(255);
+//pat.set_range(0);
 //
 //pat.matrix() <<
 //    1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,

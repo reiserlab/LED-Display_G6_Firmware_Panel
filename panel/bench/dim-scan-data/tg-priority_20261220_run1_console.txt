@@ -1,0 +1,54 @@
+-> bench-10-10-v2/logs/tg-priority_20261220_run1.csv
+panel 3: standard table (7700, 9900, 16100, 11300); counters at the start: [(0, 0, 0, 0)]; steps ['R1', 'R2', 'TR1', 'TR2', 'TR4', 'TR6', 'TR8', 'GA1', 'GA2', 'GA5', 'GA7']
+R1    0x31 lvl 15 duty 255    7700 9900 16100 11300 AD3    off  VIS      0.9254  net  31612  gain 32 x 1068 ms, 48.3 % FS
+     R1 counters, all 20 panels: unchanged
+R2    0x35 lvl 15 duty 255         513 660 1073 753 AD3    off  VIS     0.91772   0.99170 N  net  31350  gain 32 x 1068 ms, 47.9 % FS  [TF]
+R2    0x35 lvl 15 duty 255          173 207 327 227 AD3    off  VIS     0.26547   0.28687 N  net   9069  gain 32 x 1068 ms, 13.8 % FS  [TA]
+R2    0x35 lvl 15 duty 255          133 153 233 160 AD3    off  VIS     0.18531   0.20025 N  net  16881  gain 32 x 2847 ms, 25.8 % FS  [TB]
+R2    0x35 lvl 15 duty 255              73 67 93 60 AD3    off  VIS    0.060552   0.06543 N  net  22064  gain 128 x 2847 ms, 33.7 % FS  [TD]
+R2    0x35 lvl 15 duty 255              33 33 33 33 AD3    off  VIS    0.012996   0.01404 N  net   4735  gain 128 x 2847 ms, 8.6 % FS  [T33]
+R2    0x35 lvl 15 duty 255          173 220 360 253 AD3    off  VIS     0.28758   0.31076 N  net  26197  gain 32 x 2847 ms, 40.0 % FS  [DER]
+     R2 P(table) / N: TF: 0.99170 (N/1.0), TA: 0.28687 (N/3.5), TB: 0.20025 (N/5.0), TD: 0.06543 (N/15.3), T33: 0.01404 (N/71.2), DER: 0.31076 (N/3.2)
+     R2 counters, all 20 panels: unchanged
+TR1   0x32 lvl 15 duty 255                  derived AD3   8000  VIS     0.12374   0.13371 N  net  11272  gain 32 x 2847 ms, 17.2 % FS  [0x32 control]
+TR1   0x36 lvl 15 duty 255                  derived AD3   8000  VIS     0.11584   0.12518 N  x1.0070 of expected  net  10553  gain 32 x 2847 ms, 16.1 % FS
+     TR1 0x36 / 0x32 at the derived table = 0.9362
+     TR1 counters, all 20 panels: unchanged
+TR2   0x36 lvl 15 duty 255      2600 3100 4900 3400 AD3   8000  VIS     0.10705   0.11567 N  x1.0081 of expected  net   9751  gain 32 x 2847 ms, 14.9 % FS
+TR2   0x36 lvl  8 duty 255      2600 3100 4900 3400 AD3   8000  VIS    0.057315   0.06193 N  x1.0120 of expected  net  20884  gain 128 x 2847 ms, 31.9 % FS
+TR2   0x36 lvl  4 duty 255      2600 3100 4900 3400 AD3   8000  VIS    0.028707   0.03102 N  x1.0138 of expected  net  10460  gain 128 x 2847 ms, 16.0 % FS
+TR2   0x36 lvl  2 duty 255      2600 3100 4900 3400 AD3   8000  VIS    0.014354   0.01551 N  x1.0138 of expected  net   5230  gain 128 x 2847 ms, 8.0 % FS
+TR2   0x36 lvl  1 duty 255      2600 3100 4900 3400 AD3   8000  VIS   0.0071693   0.00775 N  x1.0127 of expected  net   2612  gain 128 x 2847 ms, 4.0 % FS
+     TR2 counters, all 20 panels: unchanged
+TR4   0x36 lvl 15 duty 255      2600 3100 4900 3400 AD3   1000  VIS    0.013445   0.01453 N  x1.0129 of expected  net   4899  gain 128 x 2847 ms, 7.5 % FS
+TR4   0x36 lvl 15 duty 255      2600 3100 4900 3400 AD3   2000  VIS    0.026894   0.02906 N  x1.0131 of expected  net   9800  gain 128 x 2847 ms, 15.0 % FS
+TR4   0x36 lvl 15 duty 255      2600 3100 4900 3400 AD3   4000  VIS    0.053796   0.05813 N  x1.0132 of expected  net  19602  gain 128 x 2847 ms, 29.9 % FS
+TR4   0x36 lvl 15 duty 255      2600 3100 4900 3400 AD3   8000  VIS     0.10758   0.11626 N  x1.0131 of expected  net  39202  gain 128 x 2847 ms, 59.8 % FS
+TR4   0x36 lvl 15 duty 255      2600 3100 4900 3400 AD3  16000  VIS     0.20918   0.22605 N  x0.9850 of expected  net  19056  gain 32 x 2847 ms, 29.1 % FS
+TR4   0x36 lvl 15 duty 255      2600 3100 4900 3400 AD3  32000  VIS     0.40153   0.43390 N  x0.9453 of expected  net  36578  gain 32 x 2847 ms, 55.9 % FS
+     TR4 counters, all 20 panels: unchanged
+TR6   0x36 lvl 15 duty 255      2600 3100 4900 3400 AD3   8000  VIS     0.10716   0.11579 N  x1.0091 of expected  net   9761  gain 32 x 2847 ms, 14.9 % FS
+TR6   0x36 lvl 15 duty 128      2600 3100 4900 3400 AD3   8000  VIS     0.10721   0.11585 N  x1.0096 of expected  net   9766  gain 32 x 2847 ms, 14.9 % FS
+TR6   0x36 lvl 15 duty   1      2600 3100 4900 3400 AD3   8000  VIS     0.10725   0.11590 N  x1.0100 of expected  net   9770  gain 32 x 2847 ms, 14.9 % FS
+TR6   0x36 lvl 15 duty   0      2600 3100 4900 3400 AD3   8000  VIS -2.7444e-06  -0.00000 N  net     -1  gain 128 x 2847 ms, 0.0 % FS  [expect dark]
+     TR6 counters, all 20 panels: unchanged
+TR8   0x36 lvl 15 duty 255      2600 3100 4900 3400 AD3   8000  VIS     0.10754   0.11621 N  net  39186  gain 128 x 2847 ms, 59.8 % FS  [trigger running, reference]
+     TR8 0x36 frame held, AD3 8000: 0.10755 (1.000), low: -2.7444e-06 (-0.000), 8000: 0.10755 (1.000), high: -2.7444e-06 (-0.000), 8000: 0.10758 (1.000)
+     TR8 counters, all 20 panels: unchanged
+GA1   0x33 lvl 15 duty 255    7700 9900 16100 11300 AD3   high  VIS     0.92305   0.99746 N  x0.9975 of expected  net  31532  gain 32 x 1068 ms, 48.1 % FS  [0x33]
+GA1   0x37 lvl 15 duty 255         513 660 1073 753 AD3   high  VIS     0.91495   0.98871 N  x0.9970 of expected  net  31255  gain 32 x 1068 ms, 47.7 % FS  [TF]
+GA1   0x37 lvl 15 duty 255          173 207 327 227 AD3   high  VIS     0.26522   0.28660 N  x0.9990 of expected  net   9060  gain 32 x 1068 ms, 13.8 % FS  [TA]
+GA1   0x37 lvl 15 duty 255              73 67 93 60 AD3   high  VIS    0.060588   0.06547 N  x1.0006 of expected  net  22077  gain 128 x 2847 ms, 33.7 % FS  [TD]
+     GA1 counters, all 20 panels: unchanged
+GA2   0x37 lvl 15 duty 255              73 67 93 60 AD3   high  VIS    0.060661   0.06555 N  x1.0018 of expected  net  22104  gain 128 x 2847 ms, 33.7 % FS
+GA2   0x37 lvl 15 duty 128              73 67 93 60 AD3   high  VIS    0.030512   0.03297 N  x1.0039 of expected  net  11118  gain 128 x 2847 ms, 17.0 % FS
+GA2   0x37 lvl 15 duty  85              73 67 93 60 AD3   high  VIS    0.020299   0.02194 N  x1.0057 of expected  net   7397  gain 128 x 2847 ms, 11.3 % FS
+GA2   0x37 lvl 15 duty  51              73 67 93 60 AD3   high  VIS    0.012205   0.01319 N  x1.0078 of expected  net   4447  gain 128 x 2847 ms, 6.8 % FS
+     GA2 counters, all 20 panels: unchanged
+GA5   0x37 lvl 15 duty 255              73 67 93 60 AD3     50  VIS    0.030499   0.03296 N  x1.0074 of expected  net  11113  gain 128 x 2847 ms, 17.0 % FS
+GA5   0x33 lvl 15 duty 255    7700 9900 16100 11300 AD3     50  VIS     0.46328   0.50062 N  x1.0012 of expected  net  42202  gain 32 x 2847 ms, 64.5 % FS  [0x33]
+     GA5 counters, all 20 panels: unchanged
+GA7   0x37 lvl 15 duty  85              73 67 93 60 AD3    250  VIS    0.010151   0.01097 N  x1.0059 of expected  net   3699  gain 128 x 2847 ms, 5.7 % FS
+     GA7 counters, all 20 panels: unchanged
+R5 counters over the run, all panels: unchanged
+display stopped; Triggered tables as at the start on [3]; default dim table and mode 1 on [3]; AD3 off

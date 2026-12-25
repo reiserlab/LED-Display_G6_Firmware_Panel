@@ -1,0 +1,24 @@
+image 146448 bytes CRC 0xD56F51F9, file 146480 bytes
+status 0 file CRC 0x16590CAE OK
+magic b'G6PANFW\x00' name b'v04-dim60-fast' image CRC 0xD56F51F9 size 146448
+status 0 after 5.0 s: panel 11 flashed via OTA (146448 bytes) in 5.0 s (stream 690 + verify 55 + commit 2024 + boot 2258 ms, 573 pages)
+status 0 after 0.1 s: panel 11 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+status 0 after 4.8 s: panel 12 flashed via OTA (146448 bytes) in 4.7 s (stream 690 + verify 59 + commit 2025 + boot 2008 ms, 573 pages)
+status 0 after 0.1 s: panel 12 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+status 0 after 5.0 s: panel 13 flashed via OTA (146448 bytes) in 5.0 s (stream 689 + verify 58 + commit 2023 + boot 2259 ms, 573 pages)
+status 0 after 0.1 s: panel 13 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+status 0 after 5.0 s: panel 14 flashed via OTA (146448 bytes) in 5.0 s (stream 689 + verify 53 + commit 2022 + boot 2259 ms, 573 pages)
+status 0 after 0.1 s: panel 14 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+status 0 after 4.8 s: panel 15 flashed via OTA (146448 bytes) in 4.7 s (stream 690 + verify 52 + commit 2022 + boot 2008 ms, 573 pages)
+status 0 after 0.1 s: panel 15 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+status 0 after 5.0 s: panel 16 flashed via OTA (146448 bytes) in 5.0 s (stream 689 + verify 55 + commit 2022 + boot 2259 ms, 573 pages)
+status 0 after 0.1 s: panel 16 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+status 0 after 4.5 s: panel 17 flashed via OTA (146448 bytes) in 4.5 s (stream 690 + verify 52 + commit 1771 + boot 2008 ms, 573 pages)
+status 0 after 0.1 s: panel 17 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+status 0 after 4.8 s: panel 18 flashed via OTA (146448 bytes) in 4.7 s (stream 690 + verify 55 + commit 2022 + boot 2008 ms, 573 pages)
+status 0 after 0.1 s: panel 18 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+status 0 after 5.0 s: panel 19 flashed via OTA (146448 bytes) in 5.0 s (stream 690 + verify 58 + commit 2002 + boot 2259 ms, 573 pages)
+status 0 after 0.1 s: panel 19 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+status 0 after 4.5 s: panel 20 flashed via OTA (146448 bytes) in 4.5 s (stream 689 + verify 53 + commit 1771 + boot 2008 ms, 573 pages)
+status 0 after 0.1 s: panel 20 running-app CRC=0xD56F51F9 expected=0xD56F51F9 -> MATCH (this firmware is installed)
+flash exit 0

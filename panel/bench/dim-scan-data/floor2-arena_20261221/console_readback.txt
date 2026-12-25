@@ -1,0 +1,2 @@
+A0  panel 3: page 1 00020900070ae40cf714b70eff0000000000000000 page 2 000301b3ea0a711f247dd400000000000000009057 checksum 0x5790; all panels: scan_faults 0, queue_drops 0
+cleanup done: dark, derived table read back, AD3 off

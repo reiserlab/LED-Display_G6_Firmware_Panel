@@ -38,8 +38,9 @@ def parse_blob(blob):
         if fmt != gen.FORMAT_GRAY_2:
             raise ValueError("slot {}: unexpected format {}".format(slot, fmt))
         payload = blob[offset:offset + length]
-        rows, cols, fmt2, _duty = struct.unpack_from("<BBBB", payload, 0)
+        rows, cols, fmt2, _reserved = struct.unpack_from("<BBBB", payload, 0)
         assert fmt2 == fmt
+        assert _reserved == 0
         pixels = payload[4:]
         # Unpack Gray_2 (1 bit per pixel, MSB-first within byte, row-major).
         grid = [[0] * cols for _ in range(rows)]

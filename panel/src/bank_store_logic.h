@@ -26,9 +26,10 @@
 //                      1 = apply now and store
 //                      2 = erase the stored record and return to the build
 //                          default now (bytes 1..9 are ignored)
-//     [1]     mode     0 = legacy scan, 1 = bank windows
-//     [2..9]  window   4 x uint16 little-endian, ns at duty 255 and the
-//                      3.0 us base: bank 0 (violet), 1 (blue), 2 (green),
+//     [1]     mode     0 = one LED type on the whole panel, 1 = one LED
+//                      type per column (bank windows); scan_logic.h
+//     [2..9]  window   4 x uint16 little-endian, ns a bank is lit per
+//                      row at gray level 15 and range 0: bank 0 (violet), 1 (blue), 2 (green),
 //                      3 (yellow-orange). Limits: bank_logic.h (one window at
 //                      most 45000, the four together at most 48000).
 //     [10]    check    CRC-8/AUTOSAR over payload bytes 0..9. The message
@@ -68,7 +69,7 @@
 //                       bit 3 active configuration == build default
 //                       bit 4 the last store or erase failed; what the
 //                             flash holds is then not known for certain
-//       [2]      active mode (0 legacy, 1 bank windows)
+//       [2]      active mode (0 one type, 1 bank windows)
 //       [3..10]  active windows, 4 x uint16 little-endian, ns
 //       [11]     stored mode, kNoStoredMode (0xFF) if there is no record
 //       [12..19] stored windows, 0 if there is no record
@@ -96,7 +97,7 @@ constexpr uint8_t kFlagStoreFailed  = 1u << 4;
 
 // A scan configuration as it travels and as it is stored.
 struct Config {
-  uint8_t  mode = 0;                       // 0 legacy, 1 bank windows
+  uint8_t  mode = 0;                       // 0 one type, 1 bank windows
   uint16_t window_ns[Bank::kNumBanks] = {0, 0, 0, 0};
 };
 
@@ -110,8 +111,7 @@ inline bool same(const Config &a, const Config &b) {
 inline uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 inline void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 
-// Mode and window limits. A legacy-mode configuration still carries a table
-// (it is what bank windows would use), so the table is checked in both modes.
+// Mode and window limits. Both scan modes use the table.
 inline bool valid(const Config &c) {
   return c.mode <= 1 && Bank::check_windows(c.window_ns) == Bank::WindowCheck::Ok;
 }
@@ -219,24 +219,64 @@ inline void pack_reply(const State &s, uint8_t status, uint8_t *out) {
 //
 // TRIGGERED TABLE. In bank-window mode a Triggered pattern (one row per
 // trigger edge, the 2P line-sync mode) lights each bank for the Triggered
-// table's time, in ns at duty 255, with no further scaling. The sum of the
-// four is the longest a row can be lit after one trigger. A bank with time 0
-// stays dark. A panel with no Triggered table set uses the standard table
-// divided by 3 (the 1.0 us Triggered base against the 3.0 us standard base),
-// as before this table existed. The legacy scan does not use either table.
+// table's time (ns per row at level 15 and range 0; the range byte scales it
+// as it does the standard table). A bank with time 0 stays dark. The ROW a
+// trigger starts is longer than the sum of the four: Scan::row_cycles()
+// (scan_logic.h), at range 0 the sum + 0.3 us per lit bank + 0.5 us per dark
+// bank + 0.07 us, give or take 0.05 us per lit bank (each unit pulse is
+// rounded to a clock cycle; a host with a tight gap must do the arithmetic
+// of Scan::row_cycles()). Example: 0 0 0 16000 makes a 17.87 us row. A panel
+// with no Triggered table set uses the standard table
+// divided by 3 (kTrigDerivedScale), as before this table existed. Scan mode
+// 0 uses the tables the same way, with all columns lit in every window.
+//
+// TRIGGER EDGE. A Triggered row starts on the FALLING (HIGH -> LOW) edge of
+// EINT unless the Triggered configuration says rising (flag bit 0 below). It
+// is a rig property (which level the line clock has during the turnaround
+// gap), so it is set, stored, erased and read back together with the
+// Triggered table, and it is part of the configuration checksum. A panel
+// with no Triggered table set uses the falling edge. Either way a line that
+// stays at one level (a disconnected EINT is pulled LOW) gives no edge: the
+// panel stays dark. (Plugging or unplugging a driven cable is itself an
+// edge.) Gated is not affected (lit while EINT is HIGH).
+// Rules for a host:
+//   - Every SET_TRIG_WINDOWS (actions 0 and 1) sets the edge as well as the
+//     table. A host that writes a table must send the edge its rig needs;
+//     flags 0 means falling, not "leave as it is".
+//   - Change the Triggered configuration with no Triggered frame showing
+//     (send an all-off or any non-Triggered frame first), read page 1 back,
+//     then start the Triggered display. A change sent while a Triggered
+//     frame runs takes effect within about 1 ms, and rows in between can
+//     still start on the old edge.
+//   - A panel whose stored record is missing or unreadable runs the derived
+//     table and the falling edge and lights normally. On a rising-edge rig
+//     that puts its light into the scan line, not the gap. Before every
+//     Triggered display the host must read page 1 of every panel and see
+//     the applied bit, the edge and the windows it expects (the page 2
+//     checksum is the short form). Sending the configuration with action 0
+//     at the start of a session is a good habit but no substitute: the
+//     3-byte confirmation does not prove a SET was accepted.
+//   - Firmware from before this setting rejects a payload with a flag set
+//     (PE05 glyph, three seconds, not synchronized to the trigger) and keeps
+//     reporting 0 in page 1 byte [2].
 //
 //   SET_TRIG_WINDOWS  0x07, v3 header, 11-byte payload (13 bytes in all):
 //     [0]     action   0 = apply now, do not store
 //                      1 = apply now and store
 //                      2 = erase the stored table and return to the derived
-//                          table (standard / 3) now (bytes 1..9 are ignored)
-//     [1]     reserved, 0
-//     [2..9]  window   4 x uint16 little-endian, ns at duty 255. Limits as
+//                          table (standard / 3) and the falling edge now
+//                          (bytes 1..9 are ignored)
+//     [1]     flags    bit 0 trigger edge: 0 = falling, 1 = rising
+//                      (kTrigRising). Bits 1..7 reserved, 0: a payload with
+//                      one of them set is rejected.
+//     [2..9]  window   4 x uint16 little-endian, ns per row at level 15,
+//                      range 0. Limits as
 //                      for the standard table (one at most 45000, the four
 //                      together at most 48000). These are the scan's limits,
-//                      not a rig's: the HOST must check the sum, plus about
-//                      1 us trigger latency, against the scanner's gap and
-//                      line period before it sets a table.
+//                      not a rig's: the HOST must check the row length
+//                      (above; not the bare sum), plus about 1 us trigger
+//                      latency, against the scanner's gap and line period
+//                      before it sets a table.
 //     [10]    check    CRC-8/AUTOSAR over the command id (0x07) followed by
 //                      payload bytes 0..9. The command id is covered so that
 //                      bit errors cannot turn this command into 0x05 or 0x08,
@@ -250,12 +290,14 @@ inline void pack_reply(const State &s, uint8_t status, uint8_t *out) {
 //                       bit 2 a table is set and equals the stored one
 //                       bit 3 no table is set: the active one is derived
 //                       bit 4 the last store or erase of this table failed
-//       [2]      reserved, 0
+//       [2]      active trigger flags, as byte [1] of SET_TRIG_WINDOWS
+//                (0 if no table is set)
 //       [3..10]  active Triggered windows. If none is set these are the
 //                derived ones rounded to 1 ns; the scan computes them from
 //                the standard table directly and can differ by one clock
 //                cycle (6.7 ns) per window.
-//       [11]     0 if a stored table exists, kNoStoredMode (0xFF) if not
+//       [11]     stored trigger flags, kNoStoredMode (0xFF) if there is no
+//                stored table
 //       [12..19] stored windows, 0 if there is none
 //
 // PANEL IDENTITY. The chip's unique 64-bit id (the same bytes as the USB
@@ -283,9 +325,12 @@ inline void pack_reply(const State &s, uint8_t status, uint8_t *out) {
 //       [10..11] type, [12..15] serial, [16..17] date (0 if no record)
 //       [18..19] configuration checksum, uint16 LE: CRC-16/CCITT-FALSE over 18
 //                bytes: the active scan mode, the active standard windows
-//                (8 bytes), 1 if a Triggered table is set or 0 if it is
-//                derived, and the active Triggered windows (8 bytes), all as
-//                pages 0 and 1 report them. A quick way to compare panels
+//                (8 bytes), one byte of Triggered state (bit 0: a table is
+//                set, 0 = derived; bits 1..7: the active trigger flags
+//                shifted left by one, so bit 1 = rising edge), and the
+//                active Triggered windows (8 bytes), all as pages 0 and 1
+//                report them. With the falling edge this byte is 0 or 1, as
+//                it was before the edge could be set. A quick way to compare panels
 //                and to log a configuration; a 16-bit value can collide, so
 //                read pages 0 and 1 where the exact tables matter.
 //
@@ -316,6 +361,7 @@ inline bool same_windows(const uint16_t a[Bank::kNumBanks], const uint16_t b[Ban
 // standard table times `scale` (Triggered base / standard base, 1/3 in every
 // build so far), rounded to the nearest ns. A bank that is on never reports 0
 // (0 means "dark").
+constexpr float kTrigDerivedScale = 1.0f / 3.0f;
 inline void derive_trig(const uint16_t std_ns[Bank::kNumBanks], float scale,
                         uint16_t out[Bank::kNumBanks]) {
   for (int k = 0; k < Bank::kNumBanks; k++) {
@@ -336,48 +382,73 @@ inline uint8_t set_check(uint8_t cmd_id, const uint8_t *payload) {
 constexpr uint8_t kCmdSetTrig = 0x07;
 constexpr uint8_t kCmdSetInfo = 0x08;
 
+// Trigger flags: byte [1] of SET_TRIG_WINDOWS, bytes [2] and [11] of the
+// page 1 reply, byte [3] of the stored record.
+constexpr uint8_t kTrigRising    = 1u << 0;   // Triggered row on the rising edge
+constexpr uint8_t kTrigFlagsMask = kTrigRising;
+
 // Parse a SET_TRIG_WINDOWS payload. False if the check byte is wrong, the
-// action is unknown or, for actions 0 and 1, the reserved byte is not 0 or
-// the table breaks the limits. `w` is untouched for erase and on false.
-inline bool parse_set_trig(const uint8_t *payload, uint8_t &action, uint16_t w[Bank::kNumBanks]) {
+// action is unknown or, for actions 0 and 1, a reserved flag bit is set or
+// the table breaks the limits. `w` and `flags` are untouched for erase and
+// on false.
+inline bool parse_set_trig(const uint8_t *payload, uint8_t &action, uint16_t w[Bank::kNumBanks],
+                           uint8_t &flags) {
   if (set_check(kCmdSetTrig, payload) != payload[kSetCheckedLen]) return false;
   action = payload[0];
   if (action == kActionErase) return true;
   if (action != kActionApply && action != kActionStore) return false;
-  if (payload[1] != 0) return false;
+  if (payload[1] & ~kTrigFlagsMask) return false;
   uint16_t t[Bank::kNumBanks];
   for (int k = 0; k < Bank::kNumBanks; k++) t[k] = get16(payload + 2 + 2 * k);
   if (Bank::check_trig_windows(t) != Bank::WindowCheck::Ok) return false;
   for (int k = 0; k < Bank::kNumBanks; k++) w[k] = t[k];
+  flags = payload[1];
   return true;
 }
 
-// Stored Triggered table: 'T' 'W', version, 0, 4 x uint16 LE, 2 reserved, CRC-16.
-constexpr uint8_t kTrigRecordVersion = 1;
+// Stored Triggered table: 'T' 'W', version, flags, 4 x uint16 LE, 2 reserved,
+// CRC-16. A table with no flag set (falling edge) is written as version 1
+// with 0 in the flags byte: byte for byte the record of the firmware from
+// before the trigger edge could be set, so that firmware still reads it.
+// Flags other than 0 make a version 2 record. Older firmware does not accept
+// version 2 and runs the derived table and the falling edge instead (GET
+// page 1 shows it): after a downgrade, check a rising-edge panel before use.
+constexpr uint8_t kTrigRecordVersion   = 2;
+constexpr uint8_t kTrigRecordVersionV1 = 1;
 
-inline void pack_trig_record(const uint16_t w[Bank::kNumBanks], uint8_t out[kRecordLen]) {
-  out[0] = 'T'; out[1] = 'W'; out[2] = kTrigRecordVersion; out[3] = 0;
+inline void pack_trig_record(const uint16_t w[Bank::kNumBanks], uint8_t flags,
+                             uint8_t out[kRecordLen]) {
+  out[0] = 'T'; out[1] = 'W';
+  out[2] = flags ? kTrigRecordVersion : kTrigRecordVersionV1;
+  out[3] = flags;
   for (int k = 0; k < Bank::kNumBanks; k++) put16(out + 4 + 2 * k, w[k]);
   out[12] = 0; out[13] = 0;
   put16(out + 14, crc16(out, 14));
 }
 
-inline bool unpack_trig_record(const uint8_t *in, size_t len, uint16_t w[Bank::kNumBanks]) {
+inline bool unpack_trig_record(const uint8_t *in, size_t len, uint16_t w[Bank::kNumBanks],
+                               uint8_t &flags) {
   if (len != kRecordLen) return false;
-  if (in[0] != 'T' || in[1] != 'W' || in[2] != kTrigRecordVersion) return false;
+  if (in[0] != 'T' || in[1] != 'W') return false;
+  if (in[2] != kTrigRecordVersion && in[2] != kTrigRecordVersionV1) return false;
   if (get16(in + 14) != crc16(in, 14)) return false;
+  uint8_t f = (in[2] == kTrigRecordVersionV1) ? 0 : in[3];
+  if (f & ~kTrigFlagsMask) return false;
   uint16_t t[Bank::kNumBanks];
   for (int k = 0; k < Bank::kNumBanks; k++) t[k] = get16(in + 4 + 2 * k);
   if (Bank::check_trig_windows(t) != Bank::WindowCheck::Ok) return false;
   for (int k = 0; k < Bank::kNumBanks; k++) w[k] = t[k];
+  flags = f;
   return true;
 }
 
 struct TrigState {
   bool     set = false;                     // a Triggered table is set (else derived)
+  uint8_t  flags = 0;                       // active trigger flags (0 when derived)
   uint16_t active[Bank::kNumBanks] = {0, 0, 0, 0};   // the table in use, set or derived
   bool     applied      = false;
   bool     stored_valid = false;
+  uint8_t  stored_flags = 0;
   uint16_t stored[Bank::kNumBanks] = {0, 0, 0, 0};
   bool     store_failed = false;
 };
@@ -386,7 +457,8 @@ inline uint8_t trig_flags_of(const TrigState &s) {
   uint8_t f = 0;
   if (s.applied) f |= kFlagApplied;
   if (s.stored_valid) f |= kFlagStoredValid;
-  if (s.set && s.stored_valid && same_windows(s.active, s.stored)) f |= kFlagMatchStored;
+  if (s.set && s.stored_valid && s.flags == s.stored_flags && same_windows(s.active, s.stored))
+    f |= kFlagMatchStored;
   if (!s.set) f |= kFlagDerived;
   if (s.store_failed) f |= kFlagStoreFailed;
   return f;
@@ -397,9 +469,9 @@ inline void pack_trig_reply(const TrigState &s, uint8_t status, uint8_t *out) {
   uint8_t *p = out + 1;
   p[0] = kFormatTrig;
   p[1] = trig_flags_of(s);
-  p[2] = 0;
+  p[2] = s.flags;
   for (int k = 0; k < Bank::kNumBanks; k++) put16(p + 3 + 2 * k, s.active[k]);
-  p[11] = s.stored_valid ? 0 : kNoStoredMode;
+  p[11] = s.stored_valid ? s.stored_flags : kNoStoredMode;
   for (int k = 0; k < Bank::kNumBanks; k++)
     put16(p + 12 + 2 * k, s.stored_valid ? s.stored[k] : (uint16_t)0);
   out[kReplyLen - 1] = crc8(out, kReplyLen - 1);
@@ -449,11 +521,12 @@ inline bool unpack_info_record(const uint8_t *in, size_t len, Info &i) {
 
 // The configuration checksum of page 2.
 inline uint16_t config_crc(uint8_t mode, const uint16_t std_ns[Bank::kNumBanks],
-                           bool trig_set, const uint16_t trig_ns[Bank::kNumBanks]) {
+                           bool trig_set, const uint16_t trig_ns[Bank::kNumBanks],
+                           uint8_t trig_flags = 0) {
   uint8_t b[2 + 4 * Bank::kNumBanks];
   b[0] = mode;
   for (int k = 0; k < Bank::kNumBanks; k++) put16(b + 1 + 2 * k, std_ns[k]);
-  b[9] = trig_set ? 1 : 0;
+  b[9] = (uint8_t)((trig_set ? 1 : 0) | (trig_flags << 1));
   for (int k = 0; k < Bank::kNumBanks; k++) put16(b + 10 + 2 * k, trig_ns[k]);
   return crc16(b, sizeof(b));
 }

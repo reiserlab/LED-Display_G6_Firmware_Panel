@@ -14,7 +14,7 @@ extern const uint8_t CMD_PROTOCOL;   // default for outgoing V1; inbound version
                                      // gated per-command via command_protocol_version()
 
 // Command opcodes use low-nibble mode encoding:
-//   high nibble = pattern type (1 = 2L, 3 = 16L, 5 = PSRAM-indexed, 6 = PSRAM-w-duty-cycle,
+//   high nibble = pattern type (1 = 2L, 3 = 16L, 5 = PSRAM-indexed, 6 = PSRAM-with-range,
 //                               7 = Predefined-pattern)
 //   low nibble  = mode        (0 = Oneshot, 1 = Persistent, 2 = Triggered, 3 = Gated)
 //
@@ -23,23 +23,24 @@ extern const uint8_t CMD_PROTOCOL;   // default for outgoing V1; inbound version
 //                           (Oneshot, Persistent, Triggered, Gated × 2L, 16L) + COMM_CHECK
 //   V2 (header 0x02/0x82) = PSRAM-backed display — patterns stored on-panel, indexed
 //                           (PSRAM write, PSRAM reset, PSRAM display × 4 modes,
-//                            PSRAM display with explicit duty_cycle × 4 modes)
+//                            PSRAM display with an explicit range × 4 modes)
 //   V3 (header 0x03/0x83) = everything else — diagnostics, predefined patterns,
 //                           future feature classes
 // V1 firmware (this build) implements COMM_CHECK and all four display modes.
-// Triggered is free-running on the EINT falling edge (panel-fw v1.3.0; see the
-// DisplayMode comment below and constants.h).
+// Triggered is free-running on the EINT trigger edge: falling by default
+// (panel-fw v1.3.0), rising if the Triggered configuration says so (0x07;
+// see the DisplayMode comment below and constants.h).
 enum CommandId: uint8_t {
     // ---- V1 (header byte 0x01 / 0x81) — live SPI display ----
     CMD_ID_COMMS_CHECK              = 0x01,
 
-    // 2-Level (1bpp) display, 50 B pixel + 1 B duty_cycle payload
+    // 2-Level (1bpp) display, 50 B pixel + 1 B range payload (scan_logic.h)
     CMD_ID_DISPLAY_GRAY_2             = 0x10,   // Oneshot     — single scan, then idle
     CMD_ID_DISPLAY_GRAY_2_PERSIST     = 0x11,   // Persistent  — continuous refresh until next cmd
-    CMD_ID_DISPLAY_GRAY_2_TRIGGERED   = 0x12,   // Triggered   — one row per EINT falling edge, free-running
+    CMD_ID_DISPLAY_GRAY_2_TRIGGERED   = 0x12,   // Triggered   — one row per EINT trigger edge, free-running
     CMD_ID_DISPLAY_GRAY_2_GATED       = 0x13,   // Gated       — EINT level masks LED output
 
-    // 16-Level (4bpp) display, 200 B pixel + 1 B duty_cycle payload
+    // 16-Level (4bpp) display, 200 B pixel + 1 B range payload
     CMD_ID_DISPLAY_GRAY_16            = 0x30,   // Oneshot
     CMD_ID_DISPLAY_GRAY_16_PERSIST    = 0x31,   // Persistent
     CMD_ID_DISPLAY_GRAY_16_TRIGGERED  = 0x32,   // Triggered
@@ -55,25 +56,25 @@ enum CommandId: uint8_t {
     // Display commands take a 16-bit LE PSRAM frame index as payload; the panel
     // renders the locally-stored frame at that index. Low nibble = display mode
     // (0 Oneshot / 1 Persistent / 2 Triggered / 3 Gated), same as V1.
-    //   0x50/0x51/0x52/0x53  — Display PSRAM index (2 B LE index). duty_cycle is
-    //                          implicit (the value stored with the frame).
-    //   0x60/0x61/0x62/0x63  — Display PSRAM index with explicit duty_cycle
-    //                          (3 B: 2 B LE index + 1 B duty_cycle).
+    //   0x50/0x51/0x52/0x53  — Display PSRAM index (2 B LE index). The range
+    //                          is the one stored with the frame.
+    //   0x60/0x61/0x62/0x63  — Display PSRAM index with an explicit range
+    //                          (3 B: 2 B LE index + 1 B range).
     // The over-the-wire PSRAM write/reset path is the full V2 (out of scope for
     // the LAB-41 demo, which loads frames locally at boot); symbols kept for the
     // shared opcode map but not dispatched by Messenger today.
     CMD_ID_RESET_PSRAM                  = 0x0F,
     CMD_ID_SET_PSRAM_GRAY_16            = 0x3F,
 
-    CMD_ID_DISPLAY_PSRAM                = 0x50,   // Oneshot     (duty implicit)
-    CMD_ID_DISPLAY_PSRAM_PERSIST        = 0x51,   // Persistent  (duty implicit)
-    CMD_ID_DISPLAY_PSRAM_TRIGGERED      = 0x52,   // Triggered   (duty implicit)
-    CMD_ID_DISPLAY_PSRAM_GATED          = 0x53,   // Gated       (duty implicit)
+    CMD_ID_DISPLAY_PSRAM                = 0x50,   // Oneshot     (stored range)
+    CMD_ID_DISPLAY_PSRAM_PERSIST        = 0x51,   // Persistent  (stored range)
+    CMD_ID_DISPLAY_PSRAM_TRIGGERED      = 0x52,   // Triggered   (stored range)
+    CMD_ID_DISPLAY_PSRAM_GATED          = 0x53,   // Gated       (stored range)
 
-    CMD_ID_DISPLAY_PSRAM_DUTY           = 0x60,   // Oneshot     (explicit duty)
-    CMD_ID_DISPLAY_PSRAM_DUTY_PERSIST   = 0x61,   // Persistent  (explicit duty)
-    CMD_ID_DISPLAY_PSRAM_DUTY_TRIGGERED = 0x62,   // Triggered   (explicit duty)
-    CMD_ID_DISPLAY_PSRAM_DUTY_GATED     = 0x63,   // Gated       (explicit duty)
+    CMD_ID_DISPLAY_PSRAM_RANGE           = 0x60,   // Oneshot     (explicit range)
+    CMD_ID_DISPLAY_PSRAM_RANGE_PERSIST   = 0x61,   // Persistent  (explicit range)
+    CMD_ID_DISPLAY_PSRAM_RANGE_TRIGGERED = 0x62,   // Triggered   (explicit range)
+    CMD_ID_DISPLAY_PSRAM_RANGE_GATED     = 0x63,   // Gated       (explicit range)
 
     // ---- V3 reservations (specced; header 0x03/0x83) — diagnostics + predefined patterns ----
     //   0x02                 — Query diagnostics. IMPLEMENTED: temperature +
@@ -121,12 +122,12 @@ extern const size_t PAYLOAD_DISPLAY_GRAY_2;
 extern const size_t PAYLOAD_DISPLAY_GRAY_16;
 extern const size_t PAYLOAD_ERROR_DISPLAY;       // 3 B: 24-bit LE slot index (V3 0x70-compatible)
 extern const size_t PAYLOAD_DISPLAY_PSRAM;       // 2 B: 16-bit LE PSRAM frame index
-extern const size_t PAYLOAD_DISPLAY_PSRAM_DUTY;  // 3 B: 16-bit LE index + 1 B duty_cycle
+extern const size_t PAYLOAD_DISPLAY_PSRAM_RANGE;  // 3 B: 16-bit LE index + 1 B range
 extern const size_t PAYLOAD_QUERY_DIAGNOSTIC;    // 3 B: reserved (pads the message to 5 bytes)
 extern const size_t PAYLOAD_HOLD_SINGLE_LED;     // 3 B: row, col, hold (10 ms units)
 extern const size_t PAYLOAD_SET_BANK_WINDOWS;    // 11 B: action, mode, 4 x uint16 LE ns, crc8
 extern const size_t PAYLOAD_GET_BANK_WINDOWS;    // 3 B: page, 2 reserved
-extern const size_t PAYLOAD_SET_TRIG_WINDOWS;    // 11 B: action, 0, 4 x uint16 LE ns, crc8
+extern const size_t PAYLOAD_SET_TRIG_WINDOWS;    // 11 B: action, flags (trigger edge), 4 x uint16 LE ns, crc8
 extern const size_t PAYLOAD_SET_PANEL_INFO;      // 11 B: action, 0, type, serial, date, crc8
 extern const size_t MESSAGE_MINIMUM_SIZE;
 
@@ -156,10 +157,11 @@ extern const GrayLevelUMap GRAY_LEVEL_UMAP;
 // V1 display modes. Per g6_01-panel-protocol.md § Display Mode Summary:
 //   0x10 / 0x30 → Oneshot    — single scan, then idle (dark)
 //   0x11 / 0x31 → Persistent — continuous refresh until next command
-//   0x12 / 0x32 → Triggered  — one row × all bit-planes per EINT falling
-//                              edge; free-runs 19->0 and
+//   0x12 / 0x32 → Triggered  — one row × all planes per EINT trigger
+//                              edge (falling, or rising if set with 0x07);
+//                              free-runs 19->0 and
 //                              keeps the row phase across re-streamed frames;
-//                              1 µs BCM base (constants.h)
+//                              Triggered window table (bank_store_logic.h)
 //   0x13 / 0x33 → Gated      — Oneshot-style pattern processing; EINT level
 //                              acts as a global LED output-enable mask
 //                              (HIGH = visible, LOW = dark)

@@ -16,13 +16,12 @@ class Pattern {
         GrayLevel gray_level();
         void set_gray_level(GrayLevel gray_level);
 
-        // Brightness modulation: 0..255 = duty cycle scale (0 = strict off,
-        // 255 = full brightness). With the fixed-period scan in Display::show()
-        // this is literally the per-LED duty cycle factor applied on top of
-        // the bit-plane weights. Renamed from "stretch" (issue #52) — see
-        // g6_01-panel-protocol.md § Duty Cycle Value.
-        uint8_t duty_cycle();
-        void set_duty_cycle(uint8_t duty_cycle);
+        // Range: the last byte of a display command. Range r lights every
+        // pixel at nominally 1 / 2^r of range 0 (0 = full ... 6 = 1/64, the
+        // high ranges coarse: scan_logic.h); any other
+        // value is dark (scan_logic.h).
+        uint8_t range();
+        void set_range(uint8_t range);
 
         DisplayMode mode();
         void set_mode(DisplayMode mode);
@@ -41,7 +40,7 @@ class Pattern {
     protected:
         PixelMatrix matrix_ = PixelMatrix::Zero();
         GrayLevel gray_level_ = GrayLevel::Gray_2;
-        uint8_t duty_cycle_ = 0;
+        uint8_t range_ = 0;
         DisplayMode mode_ = DisplayMode::Oneshot;  // default; messenger overrides for Persistent (cmd 0x11 / 0x31)
         uint8_t  static_row_ = 0;
         uint8_t  static_col_ = 0;

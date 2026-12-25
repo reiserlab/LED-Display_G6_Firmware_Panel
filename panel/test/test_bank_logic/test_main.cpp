@@ -1,5 +1,5 @@
-// Host-side unit tests for the bank-window scan math in src/bank_logic.h
-// (LAB-286). Runs on the native platform (no hardware): pixi run test
+// Host-side unit tests for the LED banks and the window-table limits in
+// src/bank_logic.h (LAB-286). Runs on the native platform (no hardware): pixi run test
 #include <unity.h>
 
 #include "bank_logic.h"
@@ -49,56 +49,15 @@ void test_window_limits() {
   TEST_ASSERT_TRUE(check_windows(over_total) == WindowCheck::TotalTooLong);
 }
 
-// --- cycle math --------------------------------------------------------------
-
-void test_window_cycles_at_150_mhz() {
-  TEST_ASSERT_EQUAL_UINT32(630, window_cycles(4200, 150, 1.0f));
-  TEST_ASSERT_EQUAL_UINT32(825, window_cycles(5500, 150, 1.0f));
-  TEST_ASSERT_EQUAL_UINT32(1905, window_cycles(12700, 150, 1.0f));
-  TEST_ASSERT_EQUAL_UINT32(3375, window_cycles(22500, 150, 1.0f));
-  TEST_ASSERT_EQUAL_UINT32(0, window_cycles(0, 150, 1.0f));
-}
-
-void test_window_cycles_scale_with_base() {
-  // Triggered: 1.0 µs base / 3.0 µs table base.
-  TEST_ASSERT_EQUAL_UINT32(210, window_cycles(4200, 150, 1.0f / 3.0f));
-  TEST_ASSERT_EQUAL_UINT32(1125, window_cycles(22500, 150, 1.0f / 3.0f));
-}
-
-void test_gray2_plane_is_window_times_duty() {
-  TEST_ASSERT_EQUAL_UINT32(630, plane_on_cycles(630, 15, 15, 255));
-  TEST_ASSERT_EQUAL_UINT32(316, plane_on_cycles(630, 15, 15, 128));  // 316.2
-  TEST_ASSERT_EQUAL_UINT32(0, plane_on_cycles(630, 15, 15, 0));
-}
-
-void test_gray16_planes_split_the_window() {
-  // Violet at duty 255: LSB = 630 / 15 = 42 cycles (280 ns).
-  TEST_ASSERT_EQUAL_UINT32(42, plane_on_cycles(630, 1, 15, 255));
-  TEST_ASSERT_EQUAL_UINT32(84, plane_on_cycles(630, 2, 15, 255));
-  TEST_ASSERT_EQUAL_UINT32(168, plane_on_cycles(630, 4, 15, 255));
-  TEST_ASSERT_EQUAL_UINT32(336, plane_on_cycles(630, 8, 15, 255));
-  // Full intensity sums to the window within the per-plane rounding.
-  for (int duty = 1; duty <= 255; duty++) {
-    const uint32_t weights[4] = {1, 2, 4, 8};
-    uint32_t sum = 0;
-    for (uint32_t w : weights) sum += plane_on_cycles(3375, w, 15, (uint8_t)duty);
-    double want = 3375.0 * duty / 255.0;
-    TEST_ASSERT_TRUE(sum >= want - 2.0 && sum <= want + 2.0);
-  }
-}
+// --- PIO delay word ----------------------------------------------------------
 
 void test_pio_delay_floor() {
-  TEST_ASSERT_EQUAL_UINT32(37, pio_delay(42));
-  TEST_ASSERT_EQUAL_UINT32(0, pio_delay(5));
-  TEST_ASSERT_EQUAL_UINT32(0, pio_delay(1));   // floor: the plane still lights 5 cycles
+  TEST_ASSERT_EQUAL_UINT32(40, pio_delay(42));
+  TEST_ASSERT_EQUAL_UINT32(1, pio_delay(3));
+  TEST_ASSERT_EQUAL_UINT32(0, pio_delay(2));
+  TEST_ASSERT_EQUAL_UINT32(0, pio_delay(1));   // floor: the plane still lights 2 cycles
+  TEST_ASSERT_EQUAL_UINT32(2, kOnOverheadCycles);
   TEST_ASSERT_EQUAL_UINT32(0, pio_delay(0));
-}
-
-void test_plane_order_is_bank_major() {
-  TEST_ASSERT_EQUAL(0, plane_index(0, 0, 1));
-  TEST_ASSERT_EQUAL(3, plane_index(3, 0, 1));
-  TEST_ASSERT_EQUAL(4, plane_index(1, 0, 4));
-  TEST_ASSERT_EQUAL(15, plane_index(3, 3, 4));
 }
 
 int main(int, char **) {
@@ -107,11 +66,6 @@ int main(int, char **) {
   RUN_TEST(test_mask_bank_is_column_mod_4);
   RUN_TEST(test_option_b_defaults_are_valid);
   RUN_TEST(test_window_limits);
-  RUN_TEST(test_window_cycles_at_150_mhz);
-  RUN_TEST(test_window_cycles_scale_with_base);
-  RUN_TEST(test_gray2_plane_is_window_times_duty);
-  RUN_TEST(test_gray16_planes_split_the_window);
   RUN_TEST(test_pio_delay_floor);
-  RUN_TEST(test_plane_order_is_bank_major);
   return UNITY_END();
 }

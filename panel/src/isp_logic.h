@@ -40,7 +40,7 @@ inline bool write_page_in_bounds(uint32_t idx) { return idx < kMaxPages; }
 constexpr uint32_t kNominalPages   = 576;  // ~144 KiB nominal image
 constexpr int      kBarRowFirst    = 5;
 constexpr int      kBarRowLast     = 14;
-constexpr uint8_t  kIndicatorDuty  = 128;
+constexpr uint8_t  kIndicatorRange = 1;      // half of full (scan_logic.h)
 constexpr uint8_t  kUploadCols     = 16;   // upload segment fills 0..16
 constexpr uint8_t  kVerifyEntryCols = 17;  // lit columns at VERIFY_STAGED entry
 
@@ -77,6 +77,64 @@ inline bool retires_boot_indicator(uint8_t cmd_id) {
          cmd_id != CMD_ID_SET_TRIG_WINDOWS &&
          cmd_id != CMD_ID_SET_PANEL_INFO &&
          !(cmd_id >= CMD_ID_ISP_ENTER && cmd_id <= CMD_ID_ISP_EXIT_REBOOT);
+}
+
+// --- Indicator hand-over to the scan core ----------------------------------
+// Bench, 2026-12-20: 6 of 11 program attempts on panels running a fast-path
+// image failed, every one on a page whose handler pushes a bar frame. The
+// controller reads a page receipt once, 500 us after the page, and the push
+// sat between arming the receipt and parking to drive it. Why the fast path
+// makes that late is inferred, not measured (the scan core now takes a queued
+// frame at once and rebuilds it while the SPI core is still on its way).
+//
+// So in those builds the SPI core only posts a request word and the scan core
+// makes the frame, kIndicatorDelayUs after it FIRST SAW the request. That is
+// not a bound: a scan or a trigger wait can delay the first look by about a
+// millisecond. Rules:
+//   - request = (session generation << 8) | code; code is a bar of 0 to 20
+//     columns or a face. ISP_ENTER raises the generation, so the first bar of
+//     a session is a new request whatever the last one was. ENTER posts
+//     nothing itself, so a boot smiley still waiting is not lost to it;
+//   - only the latest request is drawn;
+//   - a frame taken from the display queue (host content) withdraws the
+//     request that was posted BEFORE the scan core looked at the queue: newer
+//     content is never replaced by an older indicator, and a request posted
+//     after that look is kept. Not told apart: a host frame queued and an
+//     indicator posted after it, both before the look. The indicator is then
+//     dropped (in practice the empty bar of page 0 after an all-off).
+constexpr uint8_t  kIndNone          = 0xFF;  // nothing to draw (new session)
+constexpr uint8_t  kIndSad           = 0xFE;  // kSadSmiley
+constexpr uint8_t  kIndSmiley        = 0xFD;  // kSmiley
+constexpr uint32_t kIndicatorDelayUs = 600;
+
+constexpr uint16_t indicator_request(uint8_t generation, uint8_t code) {
+  return (uint16_t)(((uint16_t)generation << 8) | code);
+}
+constexpr uint8_t indicator_code(uint16_t req) { return (uint8_t)(req & 0xFF); }
+
+struct IndicatorLatch {
+  uint16_t shown   = indicator_request(0, kIndNone);  // last drawn, or taken without drawing
+  uint16_t seen    = indicator_request(0, kIndNone);  // request being waited on
+  uint32_t seen_us = 0;                               // when it was first seen
+};
+
+// Scan core: true when the frame for `req` is to be drawn now. A "none"
+// request is taken without drawing.
+inline bool indicator_due(IndicatorLatch &s, uint16_t req, uint32_t now_us) {
+  if (req == s.shown) { s.seen = req; return false; }
+  if (indicator_code(req) == kIndNone) { s.shown = req; s.seen = req; return false; }
+  if (req != s.seen) { s.seen = req; s.seen_us = now_us; return false; }
+  if ((uint32_t)(now_us - s.seen_us) < kIndicatorDelayUs) return false;
+  s.shown = req;
+  return true;
+}
+
+// Scan core: other content has taken the display; drop the request `req`
+// (the one read before the queue was looked at). A later request differs
+// from it and starts its own wait.
+inline void indicator_withdraw(IndicatorLatch &s, uint16_t req) {
+  s.shown = req;
+  s.seen  = req;
 }
 
 // --- Indicator glyphs --------------------------------------------------------

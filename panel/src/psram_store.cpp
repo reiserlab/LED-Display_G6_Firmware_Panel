@@ -11,39 +11,39 @@ namespace {
     bool      g_ready        = false;
 
     // Serialize a Pattern into the canonical Gray_16 wire payload (200 packed
-    // nibbles + 1 duty byte) and copy those FRAME_BYTES into store slot `idx`.
+    // nibbles + 1 range byte) and copy those FRAME_BYTES into store slot `idx`.
     // Reuses Message::from_pattern so the stored bytes are identical to what a
     // V1 0x30 frame would carry on the wire.
     void store_pattern(uint16_t idx, Pattern &pat) {
         Message msg;
         msg.from_pattern(pat, CMD_PROTOCOL_V1);   // packs Gray_16 (cmd 0x30)
         // Payload begins at HEADER_SIZE and is exactly FRAME_BYTES long
-        // (200 nibble bytes + duty). data_ptr()[HEADER_SIZE .. +200].
+        // (200 nibble bytes + range). data_ptr()[HEADER_SIZE .. +200].
         memcpy(g_store + (size_t)idx * FRAME_BYTES,
                msg.data_ptr() + HEADER_SIZE,
                FRAME_BYTES);
     }
 
     // Build a full-row ("horizontal bar") Gray_16 pattern at row `r`.
-    void make_h_bar(Pattern &pat, uint8_t r, uint8_t duty) {
+    void make_h_bar(Pattern &pat, uint8_t r, uint8_t range) {
         pat.matrix() = PixelMatrix::Zero();
         pat.set_gray_level(GrayLevel::Gray_16);
-        pat.set_duty_cycle(duty);
+        pat.set_range(range);
         for (uint8_t c = 0; c < PANEL_SIZE; c++) pat.at(r, c) = 15;
     }
 
     // Build a full-column ("vertical bar") Gray_16 pattern at column `c`.
-    void make_v_bar(Pattern &pat, uint8_t c, uint8_t duty) {
+    void make_v_bar(Pattern &pat, uint8_t c, uint8_t range) {
         pat.matrix() = PixelMatrix::Zero();
         pat.set_gray_level(GrayLevel::Gray_16);
-        pat.set_duty_cycle(duty);
+        pat.set_range(range);
         for (uint8_t r = 0; r < PANEL_SIZE; r++) pat.at(r, c) = 15;
     }
 
     // Build a 2x2-cell checkerboard drifting diagonally with phase `p`.
-    void make_checker(Pattern &pat, uint8_t p, uint8_t duty) {
+    void make_checker(Pattern &pat, uint8_t p, uint8_t range) {
         pat.set_gray_level(GrayLevel::Gray_16);
-        pat.set_duty_cycle(duty);
+        pat.set_range(range);
         for (uint8_t i = 0; i < PANEL_SIZE; i++) {
             for (uint8_t j = 0; j < PANEL_SIZE; j++) {
                 uint8_t cell = (uint8_t)(((i + p) / 2 + (j + p) / 2) & 1u);
@@ -60,16 +60,16 @@ namespace {
             // [0..39] horizontal bar, rows down (0->19) then up (19->0).
             uint16_t f = index - H_SWEEP_BEGIN;
             uint8_t r = (f < 20) ? (uint8_t)f : (uint8_t)(39 - f);
-            make_h_bar(pat, r, 255);
+            make_h_bar(pat, r, 0);
         } else if (index < CHECKER_BEGIN) {
             // [40..79] vertical bar, cols right (0->19) then left (19->0).
             uint16_t f = index - V_SWEEP_BEGIN;
             uint8_t c = (f < 20) ? (uint8_t)f : (uint8_t)(39 - f);
-            make_v_bar(pat, c, 255);
+            make_v_bar(pat, c, 0);
         } else {
             // [80..99] drifting checkerboard, phase 0..19.
             uint16_t f = index - CHECKER_BEGIN;
-            make_checker(pat, (uint8_t)f, 192);
+            make_checker(pat, (uint8_t)f, 0);
         }
     }
 } // namespace
@@ -141,13 +141,13 @@ const uint8_t *frame_ptr(uint16_t index) {
     return g_store + (size_t)index * FRAME_BYTES;
 }
 
-bool load(uint16_t index, Pattern &out, DisplayMode mode, int duty_override) {
+bool load(uint16_t index, Pattern &out, DisplayMode mode, int range_override) {
     const uint8_t *frame = frame_ptr(index);
     if (!frame) return false;
 
     // Decode via the Message Gray_16 codec: build a scratch 0x30 frame whose
     // payload is the stored record, then to_pattern() unpacks it (and reads
-    // the stored duty from the trailing byte).
+    // the stored range from the trailing byte).
     Message msg;
     msg.set_num_bytes(HEADER_SIZE + FRAME_BYTES);
     msg.set_header_byte(CMD_PROTOCOL_V1);
@@ -160,8 +160,8 @@ bool load(uint16_t index, Pattern &out, DisplayMode mode, int duty_override) {
     if (err) return false;
 
     out.set_mode(mode);
-    if (duty_override >= 0) {
-        out.set_duty_cycle((uint8_t)(duty_override & 0xFF));
+    if (range_override >= 0) {
+        out.set_range((uint8_t)(range_override & 0xFF));
     }
     return true;
 }

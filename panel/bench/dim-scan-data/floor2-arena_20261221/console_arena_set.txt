@@ -1,0 +1,18 @@
+-> bench-10-10-v2/logs/floor2-arena_20261221/floor2-arena-set.csv, bench-10-10-v2/logs/floor2-arena_20261221/floor2-arena-set_readbacks.jsonl, bench-10-10-v2/logs/floor2-arena_20261221/floor2-arena-set_summary.json; lit panels 1-20; sensor on panel 16; seed 20261220; git 54cf220 script af66e9e4d6c825cf
+baseline: checksums ['0x3d29', '0x5790']; errors_shown [0]; queue_drops [0]; scan_faults [0]
+  REF Persistent range 0: VIS 0.86556 (1.0000 of the halving), 45 % FS
+  REF Persistent range 1: VIS 0.43959 (1.0157 of the halving), 23 % FS
+  REF Persistent range 2: VIS 0.22126 (1.0225 of the halving), 31 % FS
+  REF Persistent range 3: VIS 0.11193 (1.0345 of the halving), 16 % FS
+  REF Persistent range 4: VIS 0.054147 (1.0009 of the halving), 30 % FS
+  REF Persistent range 5: VIS 0.027597 (1.0203 of the halving), 15 % FS
+  REF Persistent range 6: VIS 0.014904 (1.1020 of the halving), 8 % FS
+  REF pattern 1 / pattern 0 = 0.9945; level 1 x 15 / level 15 = 1.0074
+  REF Triggered: T8000_0 0.1062, T8000_1 0.05244, T8000_2 0.02584, T16000_0 0.2069, T16000_1 0.1021, T16000_2 0.05042, TB 0.09281
+  C1 after the references: 20 panels answer; pages, checksums, fault counters as the baseline; temperature 34.2 to 40.7 C
+cycle 1 16:39:16
+  C1 start of the cycle: 20 panels answer; pages, checksums, fault counters as the baseline; temperature 34.2 to 40.7 C
+  C2 first cycle ladder: range 2 x 4 / range 0 = 1.0272; range 4 x 16 = 0.9854; level 1 x 15 = 1.0065; One-shot 200 x 5 = 1.0332
+STOP RULE 16:41:11: Stop: first-cycle ladder on the sensor panel outside its limits: One-shot 200 x 5 = 1.0332 (limit 3 %)
+shutdown procedure: arena dark, every panel answers
+cleanup done

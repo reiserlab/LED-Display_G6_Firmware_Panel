@@ -5,16 +5,16 @@
 // v0.3.1 has contiguous row pins GP20-39 (no SPI gap) and column pins GP0-19,
 // so BOTH axes can be driven by 20-bit PIO OUT programs + DMA, replacing the
 // v0.2.1 single-PIO-columns + CPU-GPIO-rows path. This frees core 1 from the
-// per-bit-plane busy-wait on the column scanner's IRQ.
+// per-plane busy-wait on the column scanner's IRQ.
 //
 // Ported from G6_Panels_Test_Firmware/test_firmware/single_led/src/main.cpp
 // (Phase 4 "PIOFULL", commit bb26a44). The production adaptation:
 //   - per-ROW arm+poll (one DMA burst per row) rather than per external
-//     trigger. The col SM stalling after each row's bit-planes is the
+//     trigger. The col SM stalling after each row's planes is the
 //     alignment barrier; a single whole-frame DMA start would let the col SM
 //     race ahead into the next row's pattern.
-//   - columns DMA directly from bcm_plane_data[r] (its [4][2] layout is
-//     already contiguous {col_word, pio_delay} pairs) — no flatten array.
+//   - columns DMA directly from scan_plane_data[r] (one word per plane,
+//     Scan::plane_word(): column pattern and PIO delay) — no flatten array.
 //   - NO multicore_lockout / noInterrupts / DWT / GP43 probe (those existed
 //     only for the donor's jitter measurement; locking out core 0 would
 //     freeze production SPI ingest).
@@ -27,12 +27,11 @@
 // (caller should fail dark). Called from setup1().
 bool twopio_init();
 
-// Recompute the per-row {pattern, delay} array from the current bcm_plane_data[]
-// for `nplanes` planes per row (legacy: 1 = Gray_2, 4 = Gray_16; LAB-286 bank
-// windows: 4 / 16). Each row's PIO hold delay is the sum of that row's column
+// Recompute the per-row {pattern, delay} array from the current scan_plane_data[]
+// for `nplanes` planes per row (60, scan_logic.h). Each row's PIO hold delay is the sum of that row's column
 // plane durations + per-plane overhead + a safety margin, so the row SM holds
 // the row active for exactly the column burst. Call after
-// precompute_bcm_data() / precompute_bank_data() whenever the pattern changes.
+// precompute_scan_data() whenever the pattern changes.
 void twopio_precompute(int nplanes);
 
 // Scan a single row r through all nplanes planes as one autonomous DMA burst,

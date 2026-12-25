@@ -1,15 +1,18 @@
 #include "constants.h"
 #include "display.h"
-#include "bcm.h"
+#include "scan_build.h"
 #include "display_scan_twopio.h"
 #include "layout.h"
 #include "predef_patterns.h"
 #include "scan_config.h"
+#include "bank_store_logic.h"
 #include "protocol.h"
+#include "isp.h"
 #include <hardware/pio.h>
 #include <hardware/gpio.h>
 #include <hardware/sync.h>
 #include <pico/time.h>
+#include "eint_edge_logic.h"
 
 
 // EINT (GP45) fast read. The pin is in the high GPIO bank (bits 32..47 of
@@ -20,39 +23,26 @@ static inline bool eint_high() {
     return (sio_hw->gpio_hi_in & (1u << (EINT_PIN - 32))) != 0;
 }
 
-// Triggered fires on the FALLING edge; Gated is lit while EINT is HIGH
-// (constants.h). Only Triggered changed polarity in v1.3.0 — the 2P line clock
-// is LOW during the turnaround gap, the window the display may light.
+// Triggered fires on the FALLING edge unless the Triggered configuration says
+// rising (ScanConfig::trig_rising, set with 0x07); Gated is lit while EINT is
+// HIGH (constants.h). The 2P line clock is LOW during the turnaround gap, the
+// window the display may light, so falling is the default.
 
 
-// Tight-poll wait for an EINT falling (HIGH->LOW) edge with a wall-clock
-// timeout. First waits for HIGH (re-arm — handles the case where the pin is
-// still LOW from a prior edge), then for the HIGH->LOW transition. Returns
-// false if the timeout expires in either phase, true on edge detected. The
-// 64-bit `time_us_64()` read is ~50 ns; well below the 125 µs
-// min-edge-period at the spec's 8 kHz target.
-static bool wait_eint_edge(uint32_t timeout_us) {
-    uint64_t deadline = time_us_64() + timeout_us;
-
-    // Phase 1: wait for HIGH (re-arm). If already HIGH we skip.
-    while (!eint_high()) {
-        if (time_us_64() >= deadline) return false;
-        tight_loop_contents();
-    }
-    // Phase 2: wait for HIGH -> LOW (the trigger edge).
-    while (eint_high()) {
-        if (time_us_64() >= deadline) return false;
-        tight_loop_contents();
-    }
-    return true;
+// Tight-poll wait for an EINT trigger edge (falling: HIGH->LOW; rising:
+// LOW->HIGH) with a wall-clock timeout: the loop is EintEdge::wait()
+// (eint_edge_logic.h, host-tested). The 64-bit `time_us_64()` read is ~50 ns;
+// well below the 125 µs min-edge-period at the spec's 8 kHz target.
+static bool wait_eint_edge(uint32_t timeout_us, bool rising) {
+    return EintEdge::wait([] { return eint_high(); },
+                          [] { return time_us_64(); }, timeout_us, rising);
 }
 
 // ---- Scan timing instrumentation + target-period enforcement ----
 //
 // Default 1000 µs = 1 kHz refresh. Tunable at runtime via the selftest 'r'
-// command. At low duty_cycle the scan completes in tens of µs and we busy-
-// wait for the remaining time to maintain a constant scan period; this is
-// what gives duty_cycle its intended linear-PWM brightness semantics.
+// command. A scan that completes early waits out the rest of the period, so
+// the light of a Persistent frame is proportional to its rows' lit time.
 volatile uint32_t display_target_period_us = 1000;
 
 static volatile uint32_t s_scan_count        = 0;
@@ -96,6 +86,55 @@ void display_get_scan_cycle_stats(uint32_t &cmin, uint32_t &cmax,
 }
 #endif
 
+#if PANEL_CONSOLE
+// Bench console: core cycles one frame change costs the
+// scan core (rebuild_scan_data() for a frame whose content differs from the
+// one showing), for the console's 'S' line.
+static volatile uint32_t s_build_cyc_min   = UINT32_MAX;
+static volatile uint32_t s_build_cyc_max   = 0;
+static volatile uint64_t s_build_cyc_total = 0;
+static volatile uint32_t s_build_cyc_count = 0;
+void display_get_build_cycle_stats(uint32_t &cmin, uint32_t &cmax,
+                                   uint32_t &cavg, uint32_t &ccount) {
+    ccount = s_build_cyc_count;
+    cmin   = (s_build_cyc_min == UINT32_MAX) ? 0 : s_build_cyc_min;
+    cmax   = s_build_cyc_max;
+    cavg   = s_build_cyc_count ? (uint32_t)(s_build_cyc_total / s_build_cyc_count) : 0;
+}
+
+// The same console: time from the start of one Persistent scan to the start
+// of the next. The light of a Persistent frame goes as 1 / (average interval).
+// Intervals of 4 periods or more (a pause, another display mode between) are
+// counted in `gaps` and left out of the average.
+static volatile uint32_t s_start_us_total = 0;
+static volatile uint32_t s_start_us_max   = 0;
+static volatile uint32_t s_start_count    = 0;
+static volatile uint32_t s_start_gaps     = 0;
+static uint32_t s_start_last_us  = 0;      // core 1 only
+static bool     s_start_last_ok  = false;  // core 1 only: last scan was Persistent
+void display_get_start_interval_stats(uint32_t &total_us, uint32_t &max_us,
+                                      uint32_t &count, uint32_t &gaps) {
+    count    = s_start_count;
+    total_us = s_start_us_total;
+    max_us   = s_start_us_max;
+    gaps     = s_start_gaps;
+}
+static inline void note_scan_start(uint32_t t_start, bool persistent) {
+    if (persistent && s_start_last_ok) {
+        uint32_t dt = t_start - s_start_last_us;
+        if (dt < 4u * display_target_period_us) {
+            s_start_count    = s_start_count + 1;
+            s_start_us_total = s_start_us_total + dt;
+            if (dt > s_start_us_max) s_start_us_max = dt;
+        } else {
+            s_start_gaps = s_start_gaps + 1;
+        }
+    }
+    s_start_last_us = t_start;
+    s_start_last_ok = persistent;
+}
+#endif
+
 void display_reset_scan_stats() {
     s_scan_count       = 0;
     s_period_us_total  = 0;
@@ -109,6 +148,16 @@ void display_reset_scan_stats() {
     s_scan_cyc_max     = 0;
     s_scan_cyc_total   = 0;
     s_scan_cyc_count   = 0;
+#endif
+#if PANEL_CONSOLE
+    s_build_cyc_min    = UINT32_MAX;
+    s_build_cyc_max    = 0;
+    s_build_cyc_total  = 0;
+    s_build_cyc_count  = 0;
+    s_start_us_total   = 0;
+    s_start_us_max     = 0;
+    s_start_count      = 0;
+    s_start_gaps       = 0;
 #endif
 }
 
@@ -124,11 +173,11 @@ void display_get_scan_stats(ScanStats &out) {
 
 
 // True if `a` and `b` would produce identical scan data: same pixels, gray
-// level, duty cycle and display mode (mode selects the BCM base). ~400 byte
-// compares — far cheaper than precompute_bcm_data().
+// level, range and display mode (the mode selects the window table). ~400
+// byte compares — far cheaper than precompute_scan_data().
 static bool same_scan_content(Pattern &a, Pattern &b) {
     return a.mode() == b.mode() && a.gray_level() == b.gray_level()
-        && a.duty_cycle() == b.duty_cycle() && a.matrix() == b.matrix();
+        && a.range() == b.range() && a.matrix() == b.matrix();
 }
 
 
@@ -178,11 +227,12 @@ void Display::initialize() {
 
     // EINT input for V1 Triggered (0x12 / 0x32) and Gated (0x13 / 0x33).
     // Pull-down, so a disconnected EINT is dark in BOTH modes: a line held
-    // LOW has no falling edge (Triggered never fires) and is below the Gated
-    // HIGH = visible level.
+    // LOW has no edge, falling or rising (Triggered never fires), and is
+    // below the Gated HIGH = visible level.
     gpio_init(EINT_PIN);
     gpio_set_dir(EINT_PIN, GPIO_IN);
     gpio_pull_down(EINT_PIN);
+
 }
 
 
@@ -190,9 +240,15 @@ void Display::update() {
     // LAB-286: a scan-mode / window-table change from core 0 takes effect
     // before the next frame. Rebuild whatever is showing now (pattern or
     // error glyph); later rebuilds pick up scan_cfg_ on their own.
-    if (scan_config_poll(scan_cfg_) && have_pattern_
-            && pat_.mode() != DisplayMode::Static) {
-        rebuild_scan_data();
+    // A request that leaves the plane data as it is (the trigger edge alone,
+    // or the same configuration sent again) costs no rebuild.
+    ScanConfig next;
+    if (scan_config_poll(next)) {
+        bool same = scan_same_planes(scan_cfg_, next);
+        scan_cfg_ = next;
+        if (!same && have_pattern_ && pat_.mode() != DisplayMode::Static) {
+            rebuild_scan_data();
+        }
     }
 
     // Debug single-LED hold: ends at the next message core 0 receives (of any
@@ -213,6 +269,9 @@ void Display::update() {
         // mutate pat_/have_pattern_. The saved snapshot is what we restore.
         Pattern discarded;
         while (queue_try_remove(&display_queue_, &discarded)) { /* drop */ }
+        // The ISP indicator (below) is dropped with them, as its queued
+        // frames were before it moved to this core.
+        Isp::indicator_withdraw(Isp::indicator_snapshot());
         // Also drain any redundant error-raises that arrived during the
         // window (rate-limit should prevent this, but be defensive).
         uint32_t dropped_slot;
@@ -241,12 +300,33 @@ void Display::update() {
     // one pending pattern; if it does (controller over-pushing or scan loop
     // stalling), keep only the most recent. Older frames are accounted for in
     // frames_skipped_ and surfaced in the serial heartbeat.
+    // Read before the queue: a request posted after this look is newer than
+    // anything the drain below can return (isp_logic.h, "Indicator hand-over").
+    const uint16_t ind_before = Isp::indicator_snapshot();
     Pattern latest;
     int pops = 0;
     while (queue_try_remove(&display_queue_, &latest)) {
         pops++;
     }
+    // ISP progress bar and faces (isp.h): the SPI core posts a request and
+    // the frame is made here, a little later, so that core's page receipt
+    // does not wait for it. A frame from the queue is newer content and
+    // withdraws a waiting request; otherwise a due indicator is taken as
+    // if it had come from the queue.
     if (pops > 0) {
+        Isp::indicator_withdraw(ind_before);
+    } else if (Isp::indicator_poll(latest)) {
+        pops = 1;
+    }
+    if (pops > 0) {
+        // The queue is looked at during the idle part of a period now, so a
+        // Persistent frame can be taken, built and then replaced by the next
+        // one before its first scan, one pop at a time. Count it as skipped,
+        // as the frames dropped by a multi-frame pop below are.
+        if (have_pattern_ && !pat_scanned_ && pat_.mode() == DisplayMode::Persistent) {
+            frames_skipped_ += 1;
+        }
+        pat_scanned_ = false;
         // Whatever arrived replaces a single-LED hold (a new hold included).
         if (static_active_) static_end();
         static_pending_ = (latest.mode() == DisplayMode::Static);
@@ -254,12 +334,11 @@ void Display::update() {
         // 2P rigs). Rebuilding scan data costs ~100-150 µs — one or two line
         // clock edges in Triggered — so skip it when nothing would change:
         // the scan data already describes pat_ (every pat_ assignment is
-        // followed by a rebuild) and was built with the base `latest` needs
-        // (the selftest 'b' retune re-pushes the same pattern to rebuild).
+        // followed by a rebuild; a new scan configuration rebuilds at the
+        // top of update()).
         // (A Static pattern needs no scan data: it never scans.)
         bool unchanged = latest.mode() == DisplayMode::Static
-                      || (have_pattern_ && same_scan_content(latest, pat_)
-                          && bcm_base_on_us_for(latest) == precomputed_base_us_);
+                      || (have_pattern_ && same_scan_content(latest, pat_));
         pat_ = latest;
         have_pattern_ = true;
         oneshot_pending_ = (pat_.mode() == DisplayMode::Oneshot);
@@ -275,7 +354,20 @@ void Display::update() {
         } else {
             triggered_active_   = false;
         }
+#if PANEL_CONSOLE
+        if (!unchanged) {
+            dwt_ensure();
+            uint32_t c0 = m33_hw->dwt_cyccnt;
+            rebuild_scan_data();
+            uint32_t cyc = m33_hw->dwt_cyccnt - c0;
+            s_build_cyc_count = s_build_cyc_count + 1;
+            s_build_cyc_total = s_build_cyc_total + cyc;
+            if (cyc < s_build_cyc_min) s_build_cyc_min = cyc;
+            if (cyc > s_build_cyc_max) s_build_cyc_max = cyc;
+        }
+#else
         if (!unchanged) rebuild_scan_data();
+#endif
         if (pops > 1) frames_skipped_ += (pops - 1);
     }
 
@@ -288,6 +380,9 @@ void Display::update() {
             // V1 Persistent: scan one frame; loop1() re-enters update() and
             // we scan again. Pattern stays loaded until next message replaces
             // it.
+            // Not time for the next scan yet: back to loop1(), which re-enters
+            // update() and looks at the queues again (display.h, pace_*).
+            if (!scan_due()) break;
             show();
             break;
 
@@ -302,7 +397,8 @@ void Display::update() {
 
         case DisplayMode::Triggered: {
             // V1 Triggered (0x12 / 0x32 / 0x52 / 0x62), free-running: one
-            // row per EINT asserting (HIGH->LOW) edge, wrapping 19 -> 0,
+            // row per EINT trigger edge (falling, or rising if the
+            // Triggered configuration says so), wrapping 19 -> 0,
             // forever, until a non-Triggered pattern arrives. Return after
             // EVERY row so loop1() re-enters update() and a re-streamed frame
             // is dequeued between rows (drain-to-latest), not one whole frame
@@ -314,7 +410,7 @@ void Display::update() {
             // when the scanner restarts (Codex review, 2026-09-22). With
             // edges present (63 µs apart on the Bergamo) it never fires.
             if (!triggered_active_) break;
-            if (!wait_eint_edge(1'000)) break;
+            if (!wait_eint_edge(1000, scan_trig_rising(scan_cfg_))) break;
             // next-steps-pr-15.md #1 / gh-16 #1: a faulted row must not
             // advance the row counter — that would consume the EINT edge
             // without the row ever displaying. Retry the SAME row on the
@@ -334,6 +430,8 @@ void Display::update() {
             // latest above keeps the queue from backing up; new patterns are
             // accepted but not visibly displayed (g6_01:218).
             if (eint_high()) {
+                // Not time for the next scan yet (as Persistent above).
+                if (!scan_due()) break;
                 show_gated();
             }
             break;
@@ -408,6 +506,7 @@ void Display::enter_error_display(uint32_t slot) {
     have_pattern_         = true;
     oneshot_pending_      = false;     // Persistent within the error window
     triggered_active_     = false;     // Triggered does not resume (exit_error_display)
+    pat_scanned_          = true;      // not a queued frame
     rebuild_scan_data();
     error_until_us_       = time_us_64() + ERROR_DISPLAY_DURATION_US;
     error_display_active  = true;      // single-writer; volatile suffices
@@ -415,17 +514,23 @@ void Display::enter_error_display(uint32_t slot) {
 
 
 void Display::rebuild_scan_data() {
-    float base_on_us = bcm_base_on_us_for(pat_);   // read once (see bcm.h)
-    if (scan_cfg_.mode != ScanMode::BankWindows) {
-        scan_planes_ = precompute_bcm_data(pat_, base_on_us);
-    } else if (pat_.mode() == DisplayMode::Triggered && scan_cfg_.trig_set) {
-        // The Triggered table is in ns as lit: no base scaling.
-        scan_planes_ = precompute_bank_data(pat_, BCM_BASE_ON_US, scan_cfg_.trig_ns);
+    // The counted scan (scan_logic.h) for every frame: the unit pulses come
+    // from the window table of the pattern's display mode (Triggered: the
+    // Triggered table, set or derived; every other mode: the standard
+    // table), the dead times, the scan mode and the pattern's range. A range
+    // that does not exist, or a table whose row is over the budget, gives
+    // dark units.
+    uint16_t win[Bank::kNumBanks];
+    if (pat_.mode() == DisplayMode::Triggered) {
+        scan_trig_windows(scan_cfg_, win);
     } else {
-        scan_planes_ = precompute_bank_data(pat_, base_on_us, scan_cfg_.window_ns);
+        for (int k = 0; k < Bank::kNumBanks; k++) win[k] = scan_cfg_.window_ns[k];
     }
+    Scan::Units units = Scan::units_for(win, Scan::kDeadNs,
+                                        scan_cfg_.mode == ScanMode::BankWindows,
+                                        pat_.range(), cycles_per_us);
+    scan_planes_ = precompute_scan_data(pat_, units);
     twopio_precompute(scan_planes_);
-    precomputed_base_us_ = base_on_us;
 }
 
 
@@ -466,83 +571,80 @@ void Display::exit_error_display() {
     have_pattern_       = true;
     oneshot_pending_    = saved_oneshot_pending_;
     triggered_active_   = false;       // only non-Triggered patterns get here
+    pat_scanned_        = true;        // restored, not a newly queued frame
     rebuild_scan_data();
 }
 
 
+// Is it time (within a short slice) for the next Persistent or Gated scan?
+// show() and show_gated() wait out the slice themselves (pace_wait()), so
+// the scan still starts on the period. The slice only has to be longer than
+// one pass of update() with empty queues.
+bool Display::scan_due() {
+    const uint32_t kSliceUs = 30;
+    if (!pace_armed_) return true;
+    uint32_t since = time_us_32() - pace_start_us_;
+    return since + kSliceUs >= display_target_period_us;
+}
+
+// Wait until one period after the start of the last completed scan. The
+// first scan, and one that comes later than that, start at once.
+void Display::pace_wait() {
+    if (!pace_armed_) return;
+    uint32_t since = time_us_32() - pace_start_us_;
+    uint32_t period = display_target_period_us;
+    if (since < period) busy_wait_us(period - since);
+}
+
+
 bool Display::show_row(int r) {
-    // Drive one row × all bit-planes for the current pat_. Called by:
+    // Drive one row, all 60 planes, for the current pat_. Called by:
     //   - show_gated() in the 20-row loop with per-row EINT check
-    //   - V1 Triggered: one call per EINT trigger edge
-    //
+    //   - Triggered: one call per EINT trigger edge
     // (show() scans whole frames through twopio_scan_frame() instead.)
     //
     // Returns false if the row faulted (two-PIO completion-poll timeout).
     //
-    //   N = 1 for Gray_2 (single weight-15 plane)
-    //   N = 4 for Gray_16 (weights {1, 2, 4, 8})
-    //   LAB-286 bank windows: N = 4 / 16 (one window per LED bank, the
-    //   Gray_16 bit-planes inside each window). The row length is the sum
-    //   of the window table (44.9 µs at Option B, duty 255) instead of 45 µs.
+    // The row pin is LOW (LEDs enabled) for the row length of scan_logic.h:
+    // the four windows of the table in use, scaled by the range, plus about
+    // 1.3 us. After the planes complete the row goes HIGH (= OFF); the panel
+    // is dark between rows.
     //
-    // Strict-off (duty_cycle == 0): bcm_plane_data column words are all
-    // zero (precompute_bcm_data guard); the row still scans but drives no
-    // LEDs.
+    // Triggered: the canonical use is resonant-scanner line sync, one row
+    // per line clock edge, and the whole row must finish inside the
+    // turnaround gap (~18 us on the Bergamo). The row is set by the
+    // Triggered table (0x07; standard table / 3 when none is set) and the
+    // range; the host checks it, plus ~1 us trigger-to-LED latency, against
+    // the gap and the line period.
     //
-    // ---- Timing (duty_cycle controls LED-on window) ----------------------
-    // Per-row drive time = the window the row pin is LOW (LEDs enabled).
-    // Scales with duty_cycle and gray_level, at the 3 µs base (Persistent,
-    // Oneshot, Gated):
-    //   Gray_2  duty=255: ~45 µs   duty=128: ~23 µs   duty=85: ~15 µs
-    //   Gray_2  duty=64:  ~11 µs   duty=1:    ~1-3 µs (PIO floor)
-    //   Gray_16 duty=255: ~50 µs   duty=128: ~25 µs   duty=85: ~17 µs
-    //   Gray_16 duty=1:   ~5 µs (4× plane floor)
-    // After the planes complete, show_row sets the row HIGH (=OFF) on exit;
-    // the panel is naturally dark between rows.
-    //
-    // Implications for V1 Triggered (0x12 / 0x32), 1 µs base (constants.h):
-    //   Canonical use case is resonant-scanner line sync: one row per line
-    //   clock edge, and the whole row must finish inside the turnaround gap
-    //   (~18 µs on the Bergamo). Gray_16 duty=255 ≈ 15 µs + ~1 µs
-    //   trigger→LED latency; duty=191 ≈ 11 µs, the rig-recommended ceiling.
-    //   See g6_01-panel-protocol.md § Timing considerations for the full
-    //   table. **Bench-test the intended (duty_cycle, EINT freq, gray level)
-    //   combination before production.**
-    //
-    // Implications for V1 Gated (0x13 / 0x33):
-    //   Mid-scan HIGH->LOW response latency ≈ one per_row_drive_time
-    //   (we check eint_high() before each row in show_gated). At full
-    //   duty that's ~50 µs; at low duty it's a few µs. Spec wording is
-    //   "within one bit-plane interval" — per-row is a documented
-    //   departure (see plan).
-    // ----------------------------------------------------------------------
-    // v0.3.1: both axes are PIO/DMA-driven — one autonomous burst scans this
-    // row through all planes. Reached by Triggered (one call per EINT
-    // trigger edge) and Gated (one call per row, level checked between rows).
+    // Gated: the mid-scan HIGH->LOW response latency is one row (the level
+    // is checked before each row in show_gated()), at most 50 us.
     return twopio_scan_row(r, scan_planes_);
 }
 
 
 void Display::show() {
-    // Full 20-row BCM scan. Walks all rows pushing N bit-planes' worth of
-    // (col_word, pio_delay) pairs through the PIO TX FIFO via show_row().
+    // One full 20-row scan.
     //
-    // After the scan, busy-wait until `display_target_period_us` has elapsed
-    // since the start of this scan. This enforces a fixed scan rate so that
-    // brightness ∝ ON_time / Period. Without this, low-duty_cycle scans
-    // complete in tens of µs and loop1() calls show() back-to-back — the
-    // LED-off portion of the duty cycle shrinks, collapsing the
-    // duty_cycle=1 vs duty_cycle=255 brightness ratio from the intended
-    // ~260x to a useless ~4x.
-
+    // The scan period is fixed (display_target_period_us, 1 kHz), so a
+    // Persistent frame's light is proportional to the lit time of its rows.
+    // The wait is here, before the scan, measured from the start of the scan
+    // before it (display.h, pace_*), so the frame build that ran since then
+    // is inside the period. The first scan, and one that comes later than a
+    // period after the last, start at once.
+    pace_wait();
     uint32_t t_start = time_us_32();
+#if PANEL_CONSOLE
+    note_scan_start(t_start, pat_.mode() == DisplayMode::Persistent);
+#endif
 #if STAGE2_SELFTEST || PANEL_CONSOLE
     dwt_ensure();
     uint32_t c_start = m33_hw->dwt_cyccnt;   // cycle-precise scan-time start
 #endif
 
     // One DMA-fed two-PIO burst per row; core 1 only arms + polls.
-    if (!twopio_scan_frame(scan_planes_)) {
+    bool frame_ok = twopio_scan_frame(scan_planes_);
+    if (!frame_ok) {
         // Faulted frame: twopio already aborted DMA + re-primed the SMs. Skip
         // this frame's period pad + scan-stats accounting (a timeout would skew
         // the timing stats) and let loop1() re-enter. twopio_get_timeouts()
@@ -556,17 +658,22 @@ void Display::show() {
     uint32_t scan_cyc   = m33_hw->dwt_cyccnt - c_start;   // scan-only cycles
 #endif
 
-    // Pad to target period. If the scan already overran the target (e.g.,
-    // Gray_16 duty_cycle=255 needs ~920 µs which is close to 1000 µs), skip
-    // padding and let the scan rate degrade gracefully.
     uint32_t target = display_target_period_us;
-    if (scan_us < target) {
-        uint32_t remaining = target - scan_us;
-        busy_wait_us(remaining);
-    }
-
-    uint32_t t_period_end = time_us_32();
-    uint32_t period_us    = t_period_end - t_start;
+    // No wait after the scan (it is before the next one). The period in the
+    // stats is start to start for a Persistent pattern that is scanning in
+    // step, so a frame build that lengthens a period shows in them; for any
+    // other scan (a One-shot frame, the first scan after a pause) it is the
+    // time this scan claims, as before: the scan time, at least one period.
+    uint32_t since_last = t_start - pace_start_us_;
+    bool persistent = (pat_.mode() == DisplayMode::Persistent);
+    bool in_step = pace_armed_ && pace_persistent_ && persistent
+                && since_last < 4u * target;
+    uint32_t period_us = in_step ? since_last
+                                 : ((scan_us < target) ? target : scan_us);
+    pace_start_us_   = t_start;
+    pace_armed_      = true;
+    pace_persistent_ = persistent;
+    pat_scanned_     = true;
 
     // Update rolling stats. Single-writer (core 1 only); reader on core 0
     // tolerates the racy snapshot.
@@ -587,40 +694,38 @@ void Display::show() {
 
 
 void Display::show_gated() {
-    // Gated full-frame scan: 20 rows with a per-row EINT-level check, then
-    // pad to display_target_period_us (1 kHz default) so per-pixel duty
-    // matches Persistent — the spec's "standard BCM scan rate" at line 217
-    // (g6_01-panel-protocol.md). Without padding, scans would back-to-back
-    // and brightness would saturate to ~100% regardless of duty_cycle.
+    // Gated full-frame scan: 20 rows with a per-row EINT-level check, at
+    // the scan period of Persistent (1 kHz default), so the light while the
+    // gate is HIGH matches Persistent.
     //
-    // EINT mid-scan response: per-row granularity (~one row_drive_time,
-    // which itself depends on duty_cycle + gray_level — see show_row).
-    // Spec wants "one bit-plane interval"; ~50 µs at full duty is well
-    // below behavior-rig-observer perception. Per-plane granularity is a
-    // future refinement if needed.
+    // EINT mid-scan response: per-row granularity (one row, at most 48 us).
     //
-    // On EINT deassert mid-scan: abandon remaining rows AND skip the pad —
-    // the goal is "panel dark within one row interval", so we return ASAP
-    // and let update() see EINT deasserted and not call show_gated() again.
-    // LEDs are already OFF for any rows that didn't fire and rows that DID
-    // fire have already had their row pin set HIGH=OFF by show_row's exit.
+    // On EINT deassert mid-scan: abandon the remaining rows and return, so
+    // the panel is dark within one row. Rows that fired have already had
+    // their row pin set HIGH = OFF.
     //
-    // On a row fault (two-PIO completion-poll timeout, gh-16 #1): same
-    // abort-and-skip-pad shape. twopio's self-heal already drove the pins
-    // dark; the next update() re-enters show_gated() (EINT still asserted)
-    // and rescans from row 0, so the faulted row is retried rather than
-    // silently skipped for the rest of this pass.
+    // On a row fault (two-PIO completion-poll timeout, gh-16 #1): the same
+    // abort. twopio's self-heal already drove the pins dark; the next
+    // update() re-enters show_gated() (EINT still asserted) and rescans from
+    // row 0, so the faulted row is retried.
+    //
+    // The period wait is before the scan, counted from the start of the last
+    // completed scan, as in show() (display.h, pace_*). update() comes here
+    // only when at most a short slice of the period is left (scan_due()), so
+    // this wait is some tens of microseconds. A scan that the gate or a
+    // fault ends early leaves the pace where it was, so the next HIGH level
+    // starts a scan at once if a period has gone by.
+    pace_wait();
+    // The gate can have dropped during that wait: no scan.
+    if (!eint_high()) return;
     uint32_t t_start = time_us_32();
     for (int r = 0; r < PANEL_SIZE; r++) {
         if (!eint_high()) return;
         if (!show_row(r)) return;
     }
-    // Full scan completed. Pad to target period — LEDs are OFF during the
-    // pad (last row's row-OFF already ran), so this neither delays the
-    // gate-drop response nor lights anything.
-    uint32_t scan_us = time_us_32() - t_start;
-    uint32_t target  = display_target_period_us;
-    if (scan_us < target) {
-        busy_wait_us(target - scan_us);
-    }
+    // Full scan completed: no wait here (it is before the next scan).
+    pace_start_us_   = t_start;
+    pace_armed_      = true;
+    pace_persistent_ = false;
+    pat_scanned_     = true;
 }
