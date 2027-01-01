@@ -12,7 +12,10 @@ Host tests for the release tooling of the "G6 panel firmware" series:
   - set_panel_type: its type codes and checksums are those of
     src/panel_types.h; against a stand-in controller it never blanks or stops
     a display to read, stops before a write, keeps serial and date, and fails
-    when a panel is not read or does not run its configuration.
+    when a panel is not read or does not run its configuration; a position
+    that gives no valid reply passes only when --expect is given and names
+    neither it nor --set does, no other read fault passes, and what can be
+    seen before a store stops the run before it.
 
 Run from repo root:
     python3 panel/tools/test_release_tools.py
@@ -278,6 +281,15 @@ class _Label:
         self.checksum, self.applied, self.store_failed = checksum, applied, False
 
 
+class _FakeCommandError(Exception):
+    """As the library's CommandError: opcode, status and the controller's
+    text, which for a panel query ends with the 24 bytes it received."""
+
+    def __init__(self, received=b"\x00" * 24, status=1, text="no valid reply", opcode=0xDC):
+        self.opcode, self.status, self.message = opcode, status, f"{text}:{received.hex()}"
+        super().__init__(f"command 0x{opcode:02x} failed with status {status}: {self.message}")
+
+
 class _FakeDevice:
     """Stands in for arena_interface.Device: labels of 3 panels, a log of calls."""
     last = None
@@ -288,9 +300,20 @@ class _FakeDevice:
     store_failed_on = None
     forgets_on = None
     forgets_to = None                 # what the panel reads as after it forgets (default: no label)
+    empty = ()                        # positions with no panel: the controller reports no valid reply
+    wrong_page = ()                   # panels that answer with another page (a ProtocolError in the library)
+    garbled = ()                      # positions whose reply fails the check: bytes came, not all zero
+    odd_reply = None                  # keyword arguments of the error every position in `garbled` raises
+    recovery_fails = ()               # empty positions after which the library's dark frame failed (a note)
+    gone_after_set = None             # a panel that stops answering once its label is stored and read back
+    lost_after_set = None             # the link is lost once this panel's label is stored and read back
+    dies_after_set = None             # (victim, panel): the victim is silent once that panel's label is stored
 
     def __init__(self, running, never_applied):
         self.forget_after = None
+        self.gone_at = None
+        self.lost_at = None
+        self.lost = False
         self.panel_count = 3
         self.firmware_version = "fake"
         self.running = running                # a display runs: label reads are refused
@@ -323,6 +346,27 @@ class _FakeDevice:
         self.log.append(f"label {panel}")
         if self.running:
             raise RuntimeError("a display runs")
+        if self.lost:
+            raise ConnectionError("the serial connection was lost")
+        if self.dies_after_set and panel == self.dies_after_set[0] and any(
+                c.startswith(f"set {self.dies_after_set[1]} ") for c in self.log):
+            raise _FakeCommandError()
+        if panel in self.recovery_fails:
+            exc = _FakeCommandError()       # as Exception.add_note() leaves it (Python 3.11)
+            exc.__notes__ = ["ALL_OFF after the panel query failed: DeviceTimeout"]
+            raise exc
+        if panel in self.garbled:
+            raise _FakeCommandError(**(self.odd_reply or {"received": b"\x00" * 20 + b"\x5a\x00\x00\x01"}))
+        if panel in self.empty:
+            raise _FakeCommandError()
+        if panel in self.wrong_page:
+            raise ValueError("the panel answered with another page")
+        if panel == self.gone_after_set and self.gone_at is not None:
+            if len([c for c in self.log if c == f"label {panel}"]) > self.gone_at:
+                raise _FakeCommandError()
+        if panel != self.lost_after_set and self.lost_at is not None:
+            self.lost = True                    # the first read of another panel after it
+            raise ConnectionError("the serial connection was lost")
         if panel == self.forgets_on and self.forget_after is not None:
             if len([c for c in self.log if c == f"label {panel}"]) > self.forget_after:
                 return self.forgets_to(self.labels[panel]) if self.forgets_to else _Label()
@@ -341,6 +385,10 @@ class _FakeDevice:
             code, set_panel_type.NEUTRAL_CHECKSUM)
         if panel == self.forgets_on:        # confirmed and read back once, then gone
             self.forget_after = len([c for c in self.log if c == f"label {panel}"]) + 1
+        if panel == self.gone_after_set:
+            self.gone_at = len([c for c in self.log if c == f"label {panel}"]) + 1
+        if panel == self.lost_after_set:
+            self.lost_at = len(self.log)
         self.labels[panel] = _Label(code, serial, date, checksum, applied=not self.never_applied)
         return types.SimpleNamespace(ok=True, failed={})
 
@@ -489,6 +537,140 @@ def test_set_panel_type_tool():
         _FakeDevice.no_reply_on = None
     assert code == 1 and "write NOT confirmed" in text and "Not tried: 2, 3." in text, text
     assert [c.split()[1] for c in dev.log if c.startswith("set ")] == ["1"], dev.log
+
+    # An arena with empty positions (bench 10-10: 40 positions, 20 panels): a
+    # position with no panel gives no valid reply, all bytes zero. Every
+    # position must answer unless --expect names the fitted panels, for
+    # --show and for a write alike (a fitted panel that is dead reads the
+    # same as an empty position).
+    stores = lambda d: [c.split()[1] for c in d.log if c.startswith("set ")]   # noqa: E731
+    _FakeDevice.empty = (3,)
+    try:
+        code, text, dev, opened = _run_tool(["--show"])
+        assert code == 1 and "name the panels that are fitted with --expect" in text, text
+        code, text, dev, opened = _run_tool(["--show", "--expect", "1-2"])
+        assert code == 0 and "1 position(s) outside --expect gave no answer" in text, text
+        code, text, dev, opened = _run_tool(["--show", "--expect", "1-3"])
+        assert code == 1 and "1 panel(s) gave no answer: position(s) 3." in text, text
+        # A write with no --expect: the silent position stops it before a store.
+        code, text, dev, opened = _run_tool(["--set", "1-2=204", "--write"])
+        assert code == 1 and not stores(dev) and "Without --expect every position must answer" in text, text
+        code, text, dev, opened = _run_tool(["--set", "1-2=204", "--write", "--expect", "1-2"])
+        assert code == 0 and stores(dev) == ["1", "2"], text
+        assert "1 position(s) outside --set and --expect gave no answer" in text, text
+        assert "All labels are as asked" in text, text
+        # Fewer panels written than fitted: the others must answer, before and after.
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--write", "--expect", "1-2"])
+        assert code == 0 and "The 1 other panel(s) of --expect answered; their labels were not checked." in text, text
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--write", "--expect", "1-3"])
+        assert code == 1 and not stores(dev) and "named in --expect and gives no answer" in text, text
+        code, text, dev, opened = _run_tool(["--set", "1-3=204", "--write", "--expect", "1-3"])
+        assert code == 1 and not stores(dev), text
+        # An empty position and a named panel that answers no more at the end:
+        # both are said, the run fails, and it does not claim success.
+        _FakeDevice.gone_after_set = 2
+        try:
+            code, text, dev, opened = _run_tool(["--set", "1-2=204", "--write", "--expect", "1-2"])
+        finally:
+            _FakeDevice.gone_after_set = None
+        assert code == 1 and "Position(s) 2 gave NO ANSWER" in text, text
+        assert "1 position(s) outside --set and --expect gave no answer" in text, text
+        assert "All labels are as asked" not in text, text
+        # A panel that answers wrongly is not an empty position, expected or not.
+        _FakeDevice.wrong_page = (2,)
+        try:
+            code, text, dev, opened = _run_tool(["--show", "--expect", "1"])
+            assert code == 1 and "READ FAULT" in text and "1 panel(s) NOT read: position(s) 2." in text, text
+        finally:
+            _FakeDevice.wrong_page = ()
+    finally:
+        _FakeDevice.empty = ()
+    # A fitted panel that stops answering after the only panel named passed
+    # (a return path lost downstream: all bytes zero) fails a write with no
+    # --expect, and one whose --expect names it.
+    _FakeDevice.gone_after_set = 1                  # panel 1 itself: named, gone at the end
+    try:
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--write"])
+    finally:
+        _FakeDevice.gone_after_set = None
+    assert code == 1 and "Position(s) 1 gave NO ANSWER" in text, text
+    # A fitted panel that is NOT named and stops answering once another
+    # panel's label is stored (a return path lost downstream) fails the run
+    # with no --expect and with an --expect that names it; it passes only
+    # when --expect leaves it out.
+    _FakeDevice.dies_after_set = (2, 1)
+    try:
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--write"])
+        assert code == 1 and stores(dev) == ["1"] and "Position(s) 2 gave NO ANSWER" in text, text
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--write", "--expect", "1-2"])
+        assert code == 1 and "Position(s) 2 gave NO ANSWER" in text, text
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--write", "--expect", "1", "--expect", "3"])
+        assert code == 0 and "1 position(s) outside --set and --expect gave no answer" in text, text
+    finally:
+        _FakeDevice.dies_after_set = None
+    # A panel named in --set and not in --expect must answer as well.
+    _FakeDevice.gone_after_set = 3
+    try:
+        code, text, dev, opened = _run_tool(["--set", "3=204", "--write", "--expect", "1-2"])
+    finally:
+        _FakeDevice.gone_after_set = None
+    assert code == 1 and stores(dev) == ["3"] and "Position(s) 3 gave NO ANSWER" in text, text
+    # A link lost after the only panel named passed its check: the listing
+    # cannot prove the others, and the run fails.
+    _FakeDevice.lost_after_set = 1
+    try:
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--write"])
+        assert code == 1 and "Read FAULT in the listing above" in text, text
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--write", "--expect", "1"])
+        assert code == 1 and "Read FAULT in the listing above" in text, text
+    finally:
+        _FakeDevice.lost_after_set = None
+    with contextlib.redirect_stderr(io.StringIO()):
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--expect", "1"])
+    assert code == 2, (code, text)                       # --expect goes with --show or --write
+    # Not an empty position: bytes that came and fail the check (a damaged
+    # return path), another count of zero bytes, another status or command,
+    # and a silent position after which the library's recovery failed. Each
+    # fails, also outside --expect and as the last position.
+    odd = [None, {"received": b"\x00"}, {"received": b"\x00" * 23}, {"received": b"\x00" * 25},
+           {"status": 2}, {"opcode": 0xD6}, {"text": "no reply"}]
+    for kwargs in odd:
+        _FakeDevice.garbled, _FakeDevice.odd_reply = (3,), kwargs
+        try:
+            code, text, dev, opened = _run_tool(["--show", "--expect", "1-2"])
+            assert code == 1 and "READ FAULT" in text and "position(s) 3." in text, (kwargs, text)
+            code, text, dev, opened = _run_tool(["--set", "1-2=204", "--write", "--expect", "1-2"])
+            assert code == 1 and not stores(dev) and "Nothing was written" in text, (kwargs, text)
+            assert "panel  3: not read" in text, (kwargs, text)
+        finally:
+            _FakeDevice.garbled, _FakeDevice.odd_reply = (), None
+    _FakeDevice.recovery_fails = (3,)
+    try:
+        code, text, dev, opened = _run_tool(["--show", "--expect", "1-2"])
+        assert code == 1 and "ALL_OFF after the panel query failed" in text, text   # the note is printed
+        code, text, dev, opened = _run_tool(["--set", "1-2=204", "--write", "--expect", "1-2"])
+        assert code == 1 and not stores(dev) and "ALL_OFF after the panel query failed" in text, text
+    finally:
+        _FakeDevice.recovery_fails = ()
+    _FakeDevice.recovery_fails = (1,)                # on the panel named: the note is still printed
+    try:
+        code, text, dev, opened = _run_tool(["--set", "1=204", "--write"])
+        assert code == 1 and not stores(dev) and "ALL_OFF after the panel query failed" in text, text
+    finally:
+        _FakeDevice.recovery_fails = ()
+    # A range that is cut short or reversed is refused, not read as less.
+    for bad in ("1-", "-2", "2-1", "1-2-3", "0-2", "1-4", "x"):
+        code, text, dev, opened = _run_tool(["--show", "--expect", bad])
+        assert code not in (0, 1) and not [c for c in dev.log if c.startswith("label ")], (bad, code, dev.log)
+    # Several --expect add up: a silent panel of the first one still fails.
+    code, text, dev, opened = _run_tool(["--show", "--expect", "1", "--expect", "2-3"])
+    assert code == 0, text
+    _FakeDevice.empty = (1,)
+    try:
+        code, text, dev, opened = _run_tool(["--show", "--expect", "1", "--expect", "2-3"])
+        assert code == 1 and "position(s) 1." in text, text
+    finally:
+        _FakeDevice.empty = ()
 
     # A panel that does not prove its type stops the run as well: the arena
     # may run the wrong firmware, and more writes would not help.

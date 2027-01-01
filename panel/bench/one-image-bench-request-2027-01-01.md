@@ -1,6 +1,7 @@
 # Bench request: the one image on all 20 panels of the 10-10 arena, before the `g6-panel-v0.9.0` tag (2027-01-01)
 
-**Status: written, not run.** Any flash and any open serial port on the bench arena needs
+**Status: run on 2027-01-01, 12:34 to 13:03, with deviations: results in
+`one-image-bench-results-2027-01-01.md` (incomplete against "done when" below).** Any flash and any open serial port on the bench arena needs
 Michael's OK for that use in the window of the session that does it; this note is not that OK.
 
 What it answers: does one image, with the type stored on each panel, run the 10-10 arena as the
@@ -34,7 +35,7 @@ Controller: arena firmware `main` with the range byte (pull request 93 or later)
 
 ## Steps (stop and report at the first one that fails)
 
-1. **Before any flash, read all 20 panels** (`panel/tools/set_panel_type.py --show`, and pages 0
+1. **Before any flash, read all 20 panels** (`python panel/tools/set_panel_type.py --show --expect 1-20`, and pages 0
    and 1): label (type, serial, date), checksum, stored `0x05` and `0x07` records. Keep the
    listing. Expected checksums on `floor2`: `0x5790` (v0.5), `0x3D29` (v0.4). A panel with a stored
    `0x05` record keeps that table on the new image in place of its type's table: say which panels
@@ -56,7 +57,8 @@ Controller: arena firmware `main` with the range byte (pull request 93 or later)
    panel 3 after step 9's erase and say so.)
 4. **Set the types** with the display stopped:
    `python panel/tools/set_panel_type.py --set 1-10=205 11-20=204` (prints the plan), then the
-   same with `--write`. Serial and date of existing labels must be kept. The script reads every
+   same with `--write --expect 1-20` (the controller drives 40 positions; without `--expect`
+   the script writes nothing when a position does not answer). Serial and date of existing labels must be kept. The script reads every
    label back and stops at the first panel whose checksum is not the one of its type's own table
    (`0x7BB8` / `0x082A`): that is a panel with a stored table (step 1 names them) or one that
    did not take the image. It names the panels it did not try. Say which; do not pass

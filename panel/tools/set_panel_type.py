@@ -19,11 +19,28 @@ has the library, for example from a checkout of it:
 Usage
 -----
     set_panel_type.py --show                      # every panel's label, nothing written
+    set_panel_type.py --show --expect 1-20        # an arena with empty positions: these must answer
     set_panel_type.py --set 1-10=205 11-20=204    # what WOULD be written (dry run)
-    set_panel_type.py --set 1-10=205 11-20=204 --write
+    set_panel_type.py --set 1-10=205 11-20=204 --write    # every position has a panel
+    set_panel_type.py --set 1-10=205 11-20=204 --write --expect 1-20   # 20 panels, more positions
     set_panel_type.py --simulate --set 1-20=205 --write   # the library's simulated controller
                                                   # (it models older panel firmware today:
                                                   # the run stops at panel 1 on the checksum)
+
+An arena can have fewer panels than its controller drives (the bench 10-10:
+40 positions, 20 panels). A position with no panel gives "no valid reply".
+--show fails for every position that does not answer unless --expect names
+the panels that are fitted: those must answer, the others may be silent.
+A write is as strict: with no --expect every position must answer, so on
+such an arena give --expect there too. The positions that must answer are
+read before the first store (nothing is written if one does not, or if any
+position has a read fault) and again at the end. A run that fails after a
+store has changed labels: the text says which panels were stored and read
+back, and the final listing shows every label. Only the panels named in
+--set are checked for their label, type and checksum. Any other failure of a
+read (a panel that answers with an error or another page, a timeout of the
+controller, a lost connection) fails the run wherever it happens: it is not
+what an empty position does.
 
 --show and a dry run only read: this script does not stop or blank a display
 for them. A label is read with the display stopped, so while a display runs
@@ -112,6 +129,14 @@ def table_note(code: int | None, checksum: int) -> str:
             "runs without a known type: firmware without the type table")
 
 
+def parse_span(span: str) -> tuple[int, int]:
+    """'7' -> (7, 7), '1-10' -> (1, 10). ValueError on anything else ('1-', '-3', '1-2-3')."""
+    if "-" in span:
+        first_text, last_text = span.split("-")
+        return int(first_text), int(last_text)
+    return int(span), int(span)
+
+
 def parse_assignments(items: list[str], panel_count: int, allow_unknown: bool) -> dict[int, int]:
     """'1-10=205' '11-20=204' -> {panel: code}. Exits on anything unclear."""
     out: dict[int, int] = {}
@@ -119,11 +144,7 @@ def parse_assignments(items: list[str], panel_count: int, allow_unknown: bool) -
         try:
             span, code_text = item.split("=")
             code = int(code_text)
-            if "-" in span:
-                first_text, last_text = span.split("-")
-                first, last = int(first_text), int(last_text)
-            else:
-                first = last = int(span)
+            first, last = parse_span(span)
         except ValueError:
             sys.exit(f"set-panel-type: cannot read '{item}'. Write PANEL=CODE or FIRST-LAST=CODE, "
                      "for example 1-10=205.")
@@ -142,17 +163,73 @@ def parse_assignments(items: list[str], panel_count: int, allow_unknown: bool) -
     return out
 
 
-def show(dev, panel_count: int) -> tuple[int, dict]:
-    """Print every panel's label. Returns (panels not read, {panel: label read})."""
+LABEL_QUERY_OPCODE = 0xDC      # the controller's panel settings query, which reads a label
+SILENT_REPLY = "no valid reply:" + "00" * 24   # the controller's text: the 24 bytes it received
+
+
+def fault_text(exc: Exception) -> str:
+    """The exception with its notes: the library attaches a failed recovery
+    (the dark frame it sends after a panel gave no valid reply) as a note."""
+    notes = getattr(exc, "__notes__", None) or []
+    return f"{type(exc).__name__}: {exc}" + "".join(f" [{n}]" for n in notes)
+
+
+def is_silent(exc: Exception) -> bool:
+    """True for what a position with no panel does, as read on the bench
+    10-10 (2027-01-01, its 20 empty positions): the controller rejects the
+    label query with status 1, "no valid reply", and the 24 bytes it received
+    are all zero (the library's CommandError: opcode, status, message).
+    Nothing else counts as an empty position: not bytes that are not zero (a
+    panel that answers and fails the check: a damaged return path), not
+    another count of bytes or another command, not a panel that answers with
+    an error or another page, not a timeout of the controller, not a lost
+    connection, and not a silent position after which the library's recovery
+    failed (it says so in a note). A silent position is not proof of an
+    empty one: a fitted panel that is dead reads the same, which is why the
+    caller asks which positions are fitted (--expect)."""
+    return (getattr(exc, "opcode", None) == LABEL_QUERY_OPCODE
+            and getattr(exc, "status", None) == 1
+            and not getattr(exc, "__notes__", None)
+            and getattr(exc, "message", None) == SILENT_REPLY)
+
+
+def parse_panels(items: list[str], panel_count: int) -> set[int]:
+    """'1-10' '13' -> {1..10, 13}. Exits on anything unclear."""
+    out: set[int] = set()
+    for item in items:
+        try:
+            first, last = parse_span(item)
+        except ValueError:
+            sys.exit(f"set-panel-type: cannot read '{item}'. Write PANEL or FIRST-LAST, e.g. 1-20.")
+        if not 1 <= first <= last <= panel_count:
+            sys.exit(f"set-panel-type: '{item}': panels are 1 to {panel_count}.")
+        out.update(range(first, last + 1))
+    return out
+
+
+def show(dev, panel_count: int) -> tuple[list[int], dict[int, str], dict]:
+    """Print every panel's label.
+
+    Returns (positions that gave no valid reply, {position: fault of another
+    kind}, {panel: label read}). A silent position is either one with no
+    panel (the controller still counts it) or a fitted panel that does not
+    answer: the listing cannot tell the two apart, the caller knows which
+    positions must answer. A fault of another kind is never an empty
+    position."""
     print(f"{'Panel':>5}  {'Chip id':16}  {'Type':>5}  {'Serial':>10}  {'Date':10}  Checksum  Meaning")
-    unread = 0
+    silent: list[int] = []
+    faults: dict[int, str] = {}
     labels = {}
     for panel in range(1, panel_count + 1):
         try:
             label = dev.panels.label(panel)
         except Exception as exc:  # a panel that does not answer must not end the listing
-            unread += 1
-            print(f"{panel:>5}  not read: {exc}")
+            if is_silent(exc):
+                silent.append(panel)
+                print(f"{panel:>5}  no answer: {exc}")
+            else:
+                faults[panel] = fault_text(exc)
+                print(f"{panel:>5}  READ FAULT: {faults[panel]}")
             continue
         labels[panel] = label
         code = label.panel_type if label.has_label else None
@@ -168,11 +245,13 @@ def show(dev, panel_count: int) -> tuple[int, dict]:
               f"{'' if label.serial is None else label.serial:>10}  "
               f"{str(label.date) if label.date else '':10}  "
               f"0x{label.checksum:04X}    {'; '.join(notes)}")
-    return unread, labels
+    return silent, faults, labels
 
 
 READ_HINT = ("A label is read with the display stopped. If a display runs, stop it and run "
              "again (--write stops it itself).")
+EMPTY_HINT = ("A position with no panel does not answer: that is expected on an arena "
+              "with empty positions. A panel that is fitted and gives no answer is a fault.")
 
 
 def type_flags(label) -> tuple[bool, bool] | None:
@@ -252,9 +331,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--simulate", action="store_true",
                     help="use the library's simulated controller: no hardware is touched")
     what = ap.add_mutually_exclusive_group(required=True)
-    what.add_argument("--show", action="store_true", help="print every panel's label and stop")
+    what.add_argument("--show", action="store_true",
+                      help="print every panel's label and stop; fails if a position does not "
+                           "answer (see --expect)")
     what.add_argument("--set", nargs="+", action="extend", metavar="PANELS=CODE", default=[],
                       help="type code per panel or range of panels, e.g. 1-10=205 11-20=204")
+    ap.add_argument("--expect", nargs="+", action="extend", metavar="PANELS", default=[],
+                    help="the panels that are fitted, e.g. 1-20: they must answer, the other "
+                         "positions may be silent. Without it every position must answer")
     ap.add_argument("--write", action="store_true",
                     help="store the labels; without it --set only prints what it would write")
     ap.add_argument("--allow-unknown-code", action="store_true",
@@ -265,6 +349,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.write and not args.set:
         ap.error("--write goes with --set")
+    if args.expect and not (args.show or args.write):
+        ap.error("--expect goes with --show or --write")
 
     try:
         from arena_interface import Device
@@ -281,13 +367,31 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Controller: {dev.firmware_version}; {panel_count} panels"
               f"{' (SIMULATED)' if args.simulate else ''}")
         if args.show:
-            unread, _ = show(dev, panel_count)
-            if unread:
-                print(f"\n{unread} panel(s) NOT read. {READ_HINT}")
-                return 1
-            return 0
+            expect = parse_panels(args.expect, panel_count) if args.expect else None
+            silent, faults, labels = show(dev, panel_count)
+            must = [p for p in silent if expect is None or p in expect]
+            may = [p for p in silent if p not in must]
+            if may:
+                print(f"\n{len(may)} position(s) outside --expect gave no answer. {EMPTY_HINT}")
+            if faults:
+                print(f"\n{len(faults)} panel(s) NOT read: position(s) "
+                      f"{', '.join(str(p) for p in sorted(faults))}. {READ_HINT}")
+            if must:
+                print(f"\n{len(must)} panel(s) gave no answer: position(s) "
+                      f"{', '.join(str(p) for p in must)}."
+                      + ("" if expect is not None else
+                         " If these positions have no panel, name the panels that are fitted "
+                         "with --expect (e.g. --expect 1-20)."))
+            return 1 if faults or must else 0
 
         wanted = parse_assignments(args.set, panel_count, args.allow_unknown_code)
+        # The positions that must answer, before the first store and in the
+        # final listing: the panels named and those --expect says are
+        # fitted. With no --expect that is every position, as it always was:
+        # silence outside the panels named is accepted only when the user
+        # says which positions are fitted.
+        expect = parse_panels(args.expect, panel_count) if args.expect else None
+        required = set(wanted) | (expect if expect is not None else set(range(1, panel_count + 1)))
         if args.write:
             # A label is read and stored with the display stopped. all_off()
             # blanks the arena and leaves the analog and digital outputs.
@@ -298,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 label = dev.panels.label(panel)
             except Exception as exc:
-                print(f"panel {panel:>2}: not read: {exc}")
+                print(f"panel {panel:>2}: not read: {fault_text(exc)}")
                 print(f"Nothing was written. {READ_HINT}")
                 return 1
             if label.store_failed:
@@ -316,6 +420,25 @@ def main(argv: list[str] | None = None) -> int:
             was = f"type {label.panel_type}" if label.has_label else "no label"
             print(f"panel {panel:>2}: {was} -> type {code} ({type_name(code)}), "
                   f"serial {serial}, date {date or 'none'}{'  [already so]' if same else ''}")
+        if args.write:
+            # Every other position is read now, before anything is stored:
+            # what would fail the final listing (a position that must answer
+            # and does not, a read fault anywhere) would otherwise be found
+            # only after the labels changed.
+            for panel in sorted(set(range(1, panel_count + 1)) - set(wanted)):
+                try:
+                    dev.panels.label(panel)
+                except Exception as exc:
+                    if is_silent(exc) and panel not in required:
+                        continue                 # may be empty: --expect says it is not fitted
+                    print(f"panel {panel:>2}: not read: {fault_text(exc)}")
+                    print("Nothing was written. "
+                          + (READ_HINT if not is_silent(exc) else
+                             "This position is named in --expect and gives no answer."
+                             if expect is not None else
+                             "Without --expect every position must answer. If this one has no "
+                             "panel, name the panels that are fitted (e.g. --expect 1-20)."))
+                    return 1
 
         if not args.write:
             print("Dry run: nothing was written. Add --write to store these labels.")
@@ -343,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
                 back, why = read_back(dev, panel, code, serial, date)   # also a panel already so
             except Exception as exc:
                 # A timeout does not say whether the write reached the panel.
-                print(f"panel {panel:>2}: ERROR, its label is NOT known: {exc}")
+                print(f"panel {panel:>2}: ERROR, its label is NOT known: {fault_text(exc)}")
                 break
             fault, note = check_label(back, code, serial, date, chip_id, args.allow_other_table)
             if fault:
@@ -362,10 +485,10 @@ def main(argv: list[str] | None = None) -> int:
                   f"{', '.join(str(p) for p in not_tried) or 'none'}.")
         print()
         try:
-            unread, labels = show(dev, panel_count)
+            silent, faults, labels = show(dev, panel_count)
         except Exception as exc:
-            print(f"The listing failed: {exc}")
-            unread, labels = panel_count, {}
+            print(f"The listing FAILED, so nothing above is proven at the end: {fault_text(exc)}")
+            return 1
         # The listing is the last word, with the same check: a panel that
         # passed and reads otherwise now (a restart, a later fault) fails.
         for panel, code, serial, date, chip_id in passed:
@@ -377,14 +500,33 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"panel {panel:>2}: passed its check, but the listing reads otherwise: {fault}")
                 elif note and panel not in other_table:      # waived now, was right before
                     other_table.append(panel)
-        if failed or unread:
+        # The panels named must answer. Another position that gives no valid
+        # reply may be empty (this arena drives more positions than it has
+        # panels): it is listed and counted, and does not fail the run. A
+        # read fault of any other kind fails it, named or not: a panel that
+        # answers wrongly, or a link that is gone, is not an empty position.
+        named_silent = [p for p in silent if p in required]
+        others_silent = [p for p in silent if p not in required]
+        if others_silent:
+            print(f"\n{len(others_silent)} position(s) outside --set and --expect gave no answer. "
+                  f"{EMPTY_HINT}")
+        if failed or named_silent or faults:
             if failed:
                 print(f"\nFAILED on panel(s) {', '.join(str(p) for p in failed)}. "
                       "Read the listing above before you write again.")
-            if unread:
-                print(f"\n{unread} panel(s) NOT read in the listing above.")
+            if named_silent:
+                print(f"\nPosition(s) {', '.join(str(p) for p in named_silent)} gave NO ANSWER in "
+                      "the listing above."
+                      + (" They are named in --set or --expect." if expect is not None else
+                         " Without --expect every position must answer."))
+            if faults:
+                print(f"\nRead FAULT in the listing above at position(s) "
+                      f"{', '.join(str(p) for p in sorted(faults))}.")
             return 1
         print("\nAll labels are as asked and every panel named runs its configuration.")
+        if expect is not None and expect - set(wanted):
+            print(f"The {len(expect - set(wanted))} other panel(s) of --expect answered; their "
+                  "labels were not checked.")
         if other_table:
             print(f"NOTE: panel(s) {', '.join(sorted(str(p) for p in other_table))} do not run "
                   "their type's own table (--allow-other-table). Read pages 0 and 1.")

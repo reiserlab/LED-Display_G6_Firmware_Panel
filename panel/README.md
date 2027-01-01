@@ -72,7 +72,11 @@ and error-glyph slot indices).
 - `set_panel_type.py` — show and set the panel type of the panels on an
   arena, through the controller (needs the `arena-interface` Python library).
   `--show` lists every panel; `--set 1-10=205 11-20=204` prints what would be
-  stored and `--write` stores it (the arena is blanked first). Serial and date
+  stored and `--write` stores it (the arena is blanked first). Every position
+  the controller drives must answer. On an arena with empty positions name
+  the panels that are fitted, for `--show` and for `--write`: `--expect 1-20`.
+  Those must answer, the others may be silent; a silent position is not
+  proof of an empty one, so the script does not guess. Serial and date
   of an existing label are kept. A write fails for a panel whose checksum is
   then not the one of its type's own table: firmware without the type table,
   or a table stored on the panel (`--allow-other-table` for those).

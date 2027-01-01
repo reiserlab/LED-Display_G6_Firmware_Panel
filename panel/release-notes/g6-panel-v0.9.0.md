@@ -34,8 +34,10 @@ window table and the dead times.
   whatever the display mode of the frame (also Triggered and Gated). On an
   arena:
   `python panel/tools/set_panel_type.py --set 1-10=205 11-20=204 --write`
-  (needs the `arena-interface` Python library; `--show` lists the panels,
-  without `--write` nothing is stored). The label survives firmware updates
+  (needs the `arena-interface` Python library; `--show` lists the panels;
+  without `--write` nothing is stored; on an arena whose controller drives
+  more positions than it has panels, add `--expect 1-20`, the panels that
+  are fitted, to `--show` and to `--write`). The label survives firmware updates
   and takes effect without a restart. A panel whose type changes, or is
   taken away, goes dark until the next display command.
 - Types 204 and 205 give the same pulses and row lengths as the two trial
