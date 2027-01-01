@@ -3,7 +3,7 @@
 
 This is what release.yml's build job runs (`pixi run release`), so a bench
 developer can preview the exact release payload (UF2s + BINs + manifest.json)
-before ever pushing a `panel-fw-v*` tag — the CI workflow and the local task
+before ever pushing a `g6-panel-v*` tag — the CI workflow and the local task
 are the same command, not two independently-maintained build paths.
 
 The catalog is DISCOVERED from panel/platformio.ini, not hardcoded here — see
@@ -57,8 +57,8 @@ ENV_RE = re.compile(r"^pico_v(\d)(\d)(\d)(?:_(\w+))?$")
 # here still works (falls back to a title-cased version of the variant name);
 # this is NOT what decides catalog membership, so a new PlatformIO env never
 # needs an entry here to be discovered correctly.
-LABELS = {"bcmtest": "BCM self-test", "spidiag": "SPI diagnostics",
-          "bankwin": "Bank-window bench console", "bankon": "Bank windows on (four-color trial)"}
+LABELS = {"production": "All panel types", "bcmtest": "BCM self-test", "spidiag": "SPI diagnostics",
+          "bankwin": "Bank-window bench console"}
 
 
 def discover_catalog() -> list[dict]:
@@ -95,6 +95,17 @@ def discover_catalog() -> list[dict]:
 
         if extends == "common":
             group, rev, variant = "release", f"v{d1}.{d2}.{d3}", "production"
+            # A release image serves every panel type: the type is stored on
+            # the panel (src/panel_types.h). A default type compiled into it
+            # would light an unlabeled panel with a table that may not be its
+            # own, so it is refused here.
+            # Any option of the env or of [common] (build_flags,
+            # build_src_flags, ...), not one option by name.
+            for sec in (section, "common"):
+                if cfg.has_section(sec) and any(
+                        "PANEL_TYPE_DEFAULT" in value for _, value in cfg.items(sec, raw=True)):
+                    sys.exit(f"build-release: [{sec}] sets PANEL_TYPE_DEFAULT. A release build "
+                             "must not carry a default panel type; only bench builds may.")
         elif extends.startswith("env:pico_v"):
             base_m = ENV_RE.match(extends.split(":", 1)[1])
             if not base_m:
@@ -165,7 +176,7 @@ def build_leg(entry: dict, out: Path) -> None:
     bin_dest = out / f"{entry['slug']}.bin"
     cmd = [sys.executable, str(MAKE_ISP_IMAGE), "--env", env, "--out", str(bin_dest)]
     # On a tagged release, GitHub Actions sets GITHUB_REF_NAME to the tag
-    # (e.g. "panel-fw-v1.0.0") — put that in the ISP footer's version field so
+    # (e.g. "g6-panel-v0.9.0") — put that in the ISP footer's version field so
     # GET_FIRMWARE_INFO reports the release, not a raw git SHA. Local/dev
     # builds have no tag, so make_isp_image.py falls back to its git-SHA
     # default.
@@ -183,7 +194,7 @@ def build_leg(entry: dict, out: Path) -> None:
                              capture_output=True, text=True).stdout.strip() or "unknown"
         dirty = bool(subprocess.run(["git", "status", "--porcelain"],
                                     capture_output=True, text=True).stdout.strip())
-        abbrev = {"spidiag": "sdiag", "bcmtest": "bcmt", "bankwin": "bankw", "bankon": "bankon"}.get(entry["variant"], entry["variant"][:6])
+        abbrev = {"spidiag": "sdiag", "bcmtest": "bcmt", "bankwin": "bankw"}.get(entry["variant"], entry["variant"][:6])
         cmd += ["--version", f"{abbrev}-{sha}{'-d' if dirty else ''}"[:15]]
     subprocess.run(cmd, check=True)
     bin_digest = sha256(bin_dest)
@@ -197,6 +208,23 @@ def build_leg(entry: dict, out: Path) -> None:
         "bin": {"file": bin_dest.name, "sha256": bin_digest},
     }
     (out / f"artifact-{entry['slug']}.json").write_text(json.dumps(artifact, indent=2))
+
+
+def refuse_type_flags_from_environment(entries: list[dict]) -> None:
+    """Stop if the shell would give a release build a default panel type.
+
+    PlatformIO adds PLATFORMIO_BUILD_FLAGS and PLATFORMIO_BUILD_SRC_FLAGS to
+    every env, so the check of the ini text in discover_catalog() does not
+    see them. (panel_types.h stops the compile as well, unless the bench mark
+    is passed along.)
+    """
+    if not any(e["group"] == "release" for e in entries):
+        return
+    for name in ("PLATFORMIO_BUILD_FLAGS", "PLATFORMIO_BUILD_SRC_FLAGS"):
+        flags = os.environ.get(name, "")
+        if "PANEL_TYPE_DEFAULT" in flags or "PANEL_BENCH_BUILD" in flags:
+            sys.exit(f"build-release: {name} sets a default panel type "
+                     f"({flags!r}). A release build must not carry one; unset it.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -231,6 +259,8 @@ def main(argv: list[str] | None = None) -> int:
         entries = [e for e in catalog if e["group"] == args.group]
         if not entries:
             sys.exit(f"build-release: no catalog entries in group '{args.group}'.")
+
+    refuse_type_flags_from_environment(entries)
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

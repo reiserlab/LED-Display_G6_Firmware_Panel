@@ -62,12 +62,13 @@ static void selftest_banner() {
     Serial.println("  Commands: r<int>=set scan period (us, 100..50000),");
     Serial.println("            f<range>/F<range>=hold all-on Gray_2/Gray_16 field,");
     Serial.println("            s<range>/v<range>=hold horiz/vert bright stripe on dim field, p<lr>,<lc>=single pixel,");
-    Serial.println("            e<slot>=raise error glyph (slot 0=ERR, 1-5=PE01-05, 100=CE00),");
+    Serial.println("            e<slot>=raise error glyph (slot 0=ERR, 1-6=PE01-06, 100=CE00),");
     Serial.println("            T=push Triggered all-on Gray_2 (drive GP45 with edges),");
     Serial.println("            g=push Gated checkerboard (drive GP45 level),");
     Serial.println("            x=toggle autocycle pause, t=timing benchmark, i=banner, ?=help");
     Serial.println("  Bank windows (LAB-286): B=status, B0/B1=one LED type/bank windows,");
     Serial.println("            W<t0>,<t1>,<t2>,<t3>=window table in ns (e.g. W4200,5500,12700,22500)");
+    Serial.println("            Y<code>=run a panel type's row (103, 204, 205, 900) until the next restart");
     Serial.println("======================================================");
 }
 
@@ -86,8 +87,9 @@ static void selftest_help() {
     Serial.println("  x            toggle the 60s autocycle on/off — pause for clean T/g/p observation");
     Serial.println("  i            re-print the boot banner");
     Serial.println("  B / B0 / B1  scan mode status / one LED type / bank windows (LAB-286)");
-    Serial.println("  W<t0>,<t1>,<t2>,<t3>  bank-window table in ns at level 15, range 0 (T0 violet..T3 yellow),");
+    Serial.println("  W<t0>,<t1>,<t2>,<t3>  bank-window table in ns at level 15, range 0 (banks T0..T3),");
     Serial.println("               e.g. W4200,5500,12700,22500 (each 0..45000, sum <= 48000); W alone prints it");
+    Serial.println("  Y<code>      run a panel type's row (103, 204, 205, 900) until the next restart; Y alone prints the status");
     Serial.println("  ?            this help");
 }
 
@@ -753,7 +755,8 @@ void loop() {
     // in steady state before any LittleFS access. The while(true) below never
     // returns, so this executes exactly once.
     Isp::boot_indicator_check();
-    // A stored scan configuration (bank_store.h) replaces the build default.
+    // The panel's stored type and records (bank_store.h) set the scan
+    // configuration; until then, and with no known type, the scan is neutral.
     // Same LittleFS rule: here, not in setup().
     BankStore::boot_load();
     while(true){

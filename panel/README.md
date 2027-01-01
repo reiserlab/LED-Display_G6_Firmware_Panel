@@ -46,11 +46,11 @@ and error-glyph slot indices).
   `messenger.cpp` (off by default; see parent README).
 - `STAGE2_SELFTEST=1` — scan visual self-test; **no SPI ingest, do not
   deploy** for bench testing.
-- `SCAN_BANK_WINDOWS_DEFAULT=1` — boot into scan mode 1, bank windows
-  (`pico_v031_bankon`); otherwise every boot starts in scan mode 0.
-- `BANK_WINDOWS_NS=a,b,c,d` — the build's default window table (ns).
-- `DEAD_NS=a,b,c,d` — dead time per LED type (ns) that the ranges use
-  (default: v0.5 panels, 39, 25, 26, 13).
+- `PANEL_TYPE_DEFAULT=<code>` — bench builds only: the panel type
+  (`src/panel_types.h`) a panel without a label runs as (a label with a
+  code that is not in the table still gives the neutral scan). The release
+  build does not set it (`tools/build_release.py` refuses a release env that
+  does), so an untyped panel shows `PE06` there.
 - `PANEL_CONSOLE=1` — production SPI ingest plus a USB console
   (`pico_v031_bankwin`); bounds the SPI bus waits like `SPI_DIAG` so the
   console runs while the bus is idle.
@@ -69,6 +69,14 @@ and error-glyph slot indices).
   the arena controller's over-SPI reflashing.
 - `monitor.py` — open a serial console on a specific panel by USB serial
   number, cross-platform; the `monitor` pixi task.
+- `set_panel_type.py` — show and set the panel type of the panels on an
+  arena, through the controller (needs the `arena-interface` Python library).
+  `--show` lists every panel; `--set 1-10=205 11-20=204` prints what would be
+  stored and `--write` stores it (the arena is blanked first). Serial and date
+  of an existing label are kept. A write fails for a panel whose checksum is
+  then not the one of its type's own table: firmware without the type table,
+  or a table stored on the panel (`--allow-other-table` for those).
+- `test_release_tools.py` — tests of the release tooling (run in CI).
 - `gen_predef_patterns.py` — generate the predefined-pattern blob + slot header
   (run automatically as a PlatformIO pre-build script).
 
@@ -84,9 +92,48 @@ level is made from the **number** of pulses, all of the same width
   rounds (a lit Gray_2 pixel in all 15). 60 planes per row in the column DMA
   stream (`scan_plane_data`), one word each: the PIO delay in bits 0 to 11,
   the 20 columns above it; the row SM holds the row for the sum.
+- **Panel type:** one image serves every supported panel. The type code in
+  the panel's stored label (`0x08`) selects a row of the table in
+  `src/panel_types.h`: scan mode, standard window table and dead times.
+
+  | Code | Panel | Scan mode | Standard table (ns) | Dead times (ns) |
+  |---|---|---|---|---|
+  | 103 | single-color v0.3 | 0 | 4200, 5500, 12700, 22500 | 39, 25, 26, 13 |
+  | 204 | four-color v0.4 (violet, blue, green, yellow-orange) | 1 | 3200, 4500, 10200, 29900 | 37, 23, 26, 20 |
+  | 205 | four-color v0.5 (violet, blue, yellow, orange-red) | 1 | 7700, 9900, 16100, 11300 | 39, 25, 26, 13 |
+  | 900 | development | 1 | 8000, 8000, 8000, 8000 | 0, 0, 0, 0 |
+
+  Rows 204 and 205 are the two builds measured on the 10-10 arena on
+  2026-12-21 (same pulses in every range, same row length; host test
+  `test_panel_types`). Row 103 is what `pico_v031` ran before; gray levels
+  and ranges of a single-color panel in mode 0 are **not measured**. Code 304
+  (red + IR v0.4) is reserved and not in the table yet.
+  A panel with no label, or a label whose code is not in the table, has no
+  type: a display command that would light a pixel is answered as usual but
+  shows the error glyph `PE06` in place of the frame, for 3 s and again for
+  as long as such frames come. (As with every error glyph, a display command
+  that arrives while it shows is neither run nor answered: a controller that
+  streams to such a panel counts missing confirmations.) All-off frames, and frames with a range that
+  does not exist, stay dark. Such a panel runs the neutral scan only (one LED
+  type per column, four equal 8 µs windows: safe on every panel): its stored
+  `0x05` / `0x07` records are not applied until it has a type, and it refuses
+  a new table (`PE05`; an erase is accepted). As every error glyph, `PE06`
+  is lit whatever the display mode of the frame (also Triggered and Gated),
+  and a Stop sent while it shows takes effect when it ends. A panel that
+  loses its type (label erased, or an unknown code stored), or is given
+  another type, goes dark until the next display command.
+  Set the type once per panel with `tools/set_panel_type.py` (through
+  the controller, `0xD9`); it survives firmware updates and takes effect
+  without a restart. `0x08` is accepted while a glyph shows, and a `PE06`
+  that shows ends when the panel gets its type. A stored record that is
+  there at boot and does not read as valid is reported as a failed store
+  (flag bit 4 of its page). For the label that means: the panel has no
+  type and is not a new one, and the script does not write to it. A
+  damaged `0x05` or `0x07` record sets the flag on its own page and the
+  panel runs its type's table.
 - **Window table:** ns a bank is lit per row at level 15 and range 0; the unit
-  pulse is a 15th of it. Default (Option B, v0.4 LEDs): `4200, 5500, 12700,
-  22500`. v0.5 panels: `7700, 9900, 16100, 11300`. A window of 0 keeps that
+  pulse is a 15th of it. The panel type gives the table; `0x05` can replace
+  it for the session or store another one. A window of 0 keeps that
   bank dark. Limits: each ≤ 45000 ns, sum ≤ 48000 ns; the row is the sum plus
   1.3 to 2 µs and stays inside the 50 µs row slot of the 1 kHz scan.
 - **Range:** the last byte of every display command (it was the duty cycle).
@@ -103,12 +150,12 @@ level is made from the **number** of pulses, all of the same width
   range changes the unit pulse width, never the counts:
   `on = dead + (window / 15 - dead) / 2^range`, to the nearest clock cycle,
   2 cycles (13 ns) at least. `dead` is the time an LED type loses at the start
-  of a pulse (`DEAD_NS`, a build constant).
+  of a pulse (from the panel type's row; not stored per panel).
 - **Scan mode** (`0x05`): 1 = one LED type per column (four-color panels): at
   most 5 LEDs of a row conduct at a time. 0 = one LED type on the whole panel:
   every bank window lights all 20 columns, so an LED is lit for the sum of the
   four windows. The firmware cannot tell a four-color panel from a
-  single-color one; the build default or the stored record decides.
+  single-color one; the panel type or the stored `0x05` record decides.
 - **Display modes:** One-shot, Persistent and Gated use the standard table;
   Triggered uses the Triggered table (`0x07`), or the standard table / 3 when
   none is set. The limits are the scan's, not a rig's: the host must check a
@@ -121,29 +168,35 @@ level is made from the **number** of pulses, all of the same width
 - **Trigger edge:** a Triggered row starts on the falling edge of EINT by
   default; flag bit 0 of `0x07` selects the rising edge. It is set, stored,
   erased and read back with the Triggered table and is part of the
-  configuration checksum, so one image serves rigs of either polarity. Gated
+  configuration checksum, so one image serves rigs of either polarity.
+  The checksum covers the mode, both tables, the edge and the dead times
+  (26 bytes), so it differs between panel types: derived Triggered table and
+  falling edge give `0x7BB8` on a v0.5 panel, `0x082A` on a v0.4 panel and
+  `0xDB55` on a single-color panel. Gated
   is lit while EINT is HIGH (not switchable).
 - **Light of a pixel** = unit pulse light × gray level × rows lit per second
   (Persistent and Gated while HIGH: 1000 Hz; One-shot: the controller's frame
   rate; Triggered: trigger rate / 20).
 - **Control:** `ScanConfig {mode, window_ns[4], trig table, trig edge}` requested on
   core 0 (`scan_config_request()`), applied by core 1 before its next frame. A
-  boot starts from the build default and then takes the panel's stored record,
-  if one was written with `0x05`.
-- **Trial build** `pico_v031_bankon`: production (SPI ingest, ISP, no console)
-  that boots straight into scan mode 1, for running four-color panels from
-  the arena.
+  boot starts from the panel type's row and then takes the panel's stored
+  records, if any were written with `0x05` and `0x07`. Erasing the `0x05`
+  record (action 2) returns to the type's row.
 - **Console** (`pico_v031_bankwin`; `B`/`W` also in `pico_v031_bcmtest`):
   `B` status, `B0`/`B1` scan mode, `W<t0>,<t1>,<t2>,<t3>` window table,
   `S` frame timing since the last `S`, `X<hex>` one message in place of SPI,
-  `G<op>,<range>,<rate>,<ms>[,<level>]` a built-in frame source, `?` help.
+  `G<op>,<range>,<rate>,<ms>[,<level>]` a built-in frame source,
+  `Y<code>` run as that panel type until the next restart (nothing stored),
+  `?` help.
 - **Arena commands** (v3 header; `src/bank_store_logic.h`): `0x05` sets the
   mode and table, optionally storing them on the panel (a small LittleFS record
   that outlives firmware updates; action 2 erases it); `0x06` reads back the
   active and stored configuration (page 0), the Triggered table (page 1) and
   the panel identity (page 2: chip id, stored panel-info label, configuration
-  checksum). `0x07` sets the Triggered table and the trigger edge. `0x08` stores a panel-info label
-  (type code, board serial, date). Both are separate stored records.
+  checksum; flag bit 2 = the panel has a known type, bit 3 = this firmware
+  has the type table, always set). `0x07` sets the Triggered table and the trigger edge. `0x08` stores a panel-info label
+  (type code, board serial, date); the type code is the panel type above.
+  Both are separate stored records.
 - **Limits of the ranges:** a range halves the time past the dead time, in
   whole clock cycles (6.67 ns). Where a unit pulse is already close to the
   dead time (short Triggered windows), the higher ranges are coarse or equal:
@@ -151,9 +204,9 @@ level is made from the **number** of pulses, all of the same width
   its blue at ranges 4 to 6.
   **Known limit, Triggered with the derived table (standard / 3), measured at
   8 kHz on one v0.4 and one v0.5 panel, 2026-12-21.** The builds measured:
-  v0.4 standard table `3200, 4500, 10200, 29900` with `DEAD_NS=37,23,26,20`
-  (not the default table above), v0.5 `7700, 9900, 16100, 11300` with the
-  default dead times. Summed light is within 11 % of the halving at ranges
+  v0.4 standard table `3200, 4500, 10200, 29900` with dead times
+  `37, 23, 26, 20`, v0.5 `7700, 9900, 16100, 11300` with `39, 25, 26, 13`
+  (panel types 204 and 205 today). Summed light is within 11 % of the halving at ranges
   1 to 3 and within 15 % at range 4; at ranges 5 and 6 it is 1.7 and 2.7
   times the halving on v0.4 and 1.2 and 1.8 times on v0.5. Range 6 is about
   1/24 (v0.4) and 1/35 (v0.5) of range 0, not 1/64. By LED type it is
@@ -177,8 +230,8 @@ level is made from the **number** of pulses, all of the same width
   per row, a dimmer Triggered frame would cost gray levels. In scan mode 0 the four pulses of a round follow each other 20 ns
   apart on the same LED, so they act as one longer pulse: gray levels and
   ranges are not measured there.
-- **Not built:** dead times stored per panel (they are a build constant, and
-  not part of the configuration checksum); the row length in the read-back;
+- **Not built:** dead times stored per panel (they come from the panel
+  type's row and are part of the configuration checksum); the row length in the read-back;
   ranges below 1/64, and Triggered frames with a short table below about 1/24 to 1/35 of range 0 (the pulses are at the LEDs' dead times: fewer pulses would be needed); per-row droop compensation.
 
 ## Bench testing

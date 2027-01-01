@@ -1,6 +1,6 @@
 # PR/push CI: host-side unit tests plus the same catalog build that a release
 # runs (build-only; nothing is published). Complements release.yml, which only
-# fires on panel-fw-v* tags. Uses the pixi-pinned toolchain so CI matches
+# fires on g6-panel-v* tags. Uses the pixi-pinned toolchain so CI matches
 # `pixi run test` / `pixi run release` locally; `locked: true` fails the build
 # if pixi.lock is stale instead of silently re-solving.
 name: ci
@@ -23,6 +23,9 @@ jobs:
 
       - name: Unit tests (native)
         run: pixi run test
+
+      - name: Release tooling tests
+        run: pixi run python panel/tools/test_release_tools.py
 
       - name: Build firmware catalog
         run: pixi run release

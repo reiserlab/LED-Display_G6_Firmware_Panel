@@ -5,6 +5,7 @@
 
 #include <stdlib.h>
 #include "scan_config.h"
+#include "bank_store.h"
 #include "display.h"
 #include "display_scan_twopio.h"
 #include "scan_build.h"
@@ -15,17 +16,25 @@
 #include "protocol.h"
 #endif
 
-static const char *const BANK_NAMES[Bank::kNumBanks] = {"violet", "blue", "green", "yellow"};
+// The LED type of a bank depends on the panel type (v0.4: violet, blue,
+// green, yellow-orange; v0.5: violet, blue, yellow, orange-red), so the
+// console names banks by number (T0..T3).
 
 static void print_scan_config() {
     const ScanConfig &cfg = scan_config_requested();
+    Serial.print("type code in use: ");
+    Serial.println(scan_config_requested().type_code);
+    Serial.println(BankStore::type_known() ? "panel type: known (a row of panel_types.h is in use)"
+                                           : "panel type: NONE (neutral scan; frames get PE06)");
+    Serial.print("dead times (ns):");
+    for (int k = 0; k < Bank::kNumBanks; k++) { Serial.print(' '); Serial.print(cfg.dead_ns[k]); }
+    Serial.println();
     Serial.print("scan mode: ");
     Serial.print(cfg.mode == ScanMode::BankWindows ? "bank windows" : "one LED type (all columns in every window)");
     Serial.println(scan_config_applied() ? "" : " (pending: core 1 applies it before its next frame)");
     Serial.print("windows (ns at level 15, range 0):");
     for (int k = 0; k < Bank::kNumBanks; k++) {
-        Serial.print(" T"); Serial.print(k); Serial.print(' ');
-        Serial.print(BANK_NAMES[k]); Serial.print('='); Serial.print(cfg.window_ns[k]);
+        Serial.print(" T"); Serial.print(k); Serial.print('='); Serial.print(cfg.window_ns[k]);
     }
     Serial.print("  sum="); Serial.print(Bank::window_total_ns(cfg.window_ns));
     Serial.println();
@@ -78,15 +87,33 @@ static bool parse_windows(const char *s, uint16_t w[Bank::kNumBanks]) {
 bool scan_console_command(const String &line) {
     if (line.length() == 0) return false;
     char c = line.charAt(0);
-    if (c != 'B' && c != 'W') return false;
+    if (c != 'B' && c != 'W' && c != 'Y') return false;
     String arg = line.substring(1);
     arg.trim();
 
-    if (arg.length() == 0) {           // 'B' or 'W' alone: status
+    if (arg.length() == 0) {           // 'B', 'W' or 'Y' alone: status
         print_scan_config();
         return true;
     }
 
+    if (c == 'Y') {                    // run a panel type's row for this session
+        bool digits = arg.length() <= 5;
+        for (unsigned i = 0; digits && i < arg.length(); i++) digits = isDigit(arg.charAt(i));
+        long code = digits ? arg.toInt() : 0;
+        if (code <= 0 || code > 65535 || !BankStore::use_type_for_session((uint16_t)code)) {
+            Serial.println("ERR: usage Y<code>, a panel type of panel_types.h: 103, 204, 205, 900"
+                           " (a known code refused: scan request queue full, send it again)");
+            return true;
+        }
+        print_scan_config();
+        return true;
+    }
+
+    // As the 0x05 command: a panel with no known type keeps the neutral scan.
+    if (!BankStore::type_known()) {
+        Serial.println("ERR: no panel type; set one first (Y<code>, or the label)");
+        return true;
+    }
     ScanConfig cfg = scan_config_requested();
     if (c == 'B') {
         if (arg == "0")      cfg.mode = ScanMode::OneType;
@@ -115,8 +142,9 @@ static void print_help() {
     Serial.println("  B          scan mode + window table");
     Serial.println("  B0 / B1    one LED type / bank windows (LAB-286)");
     Serial.println("  W          window table");
-    Serial.println("  W<t0>,<t1>,<t2>,<t3>  windows in ns at level 15, range 0 (T0 violet, T1 blue, T2 green,");
-    Serial.println("             T3 yellow-orange); each 0..45000, sum <= 48000. Option B: W4200,5500,12700,22500");
+    Serial.println("  W<t0>,<t1>,<t2>,<t3>  windows in ns at level 15, range 0 (v0.4: T0 violet, T1 blue,");
+    Serial.println("             T2 green, T3 yellow-orange; v0.5: T2 yellow, T3 orange-red); each 0..45000, sum <= 48000");
+    Serial.println("  Y<code>    run a panel type's row until the next reboot (103, 204, 205, 900); nothing is stored");
     Serial.println("  S          frame timing since the last S (Persistent/Oneshot frames), then reset");
     Serial.println("  X<hex>     LONE PANEL: one whole message as on the wire, in place of SPI (no reply over USB;");
     Serial.println("             display commands and 0x04 0x05 0x07 0x08 only)");

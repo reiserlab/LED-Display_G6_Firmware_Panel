@@ -26,7 +26,8 @@
 //     inside every range. Each LED type loses a fixed time at the start of a
 //     pulse (its dead time), so the unit pulse of range r is
 //         on = dead + (window / 15 - dead) / 2^r,   nearest clock cycle,
-//     never below the 2 cycles (13 ns) the column program needs. One table
+//     never below the 2 cycles (13 ns) the column program needs. The dead
+//     times belong to the panel's type (panel_types.h). One table
 //     of four dead times serves all ranges (bench report, 5j and 5k: within
 //     5 % per type down to 1/8; at 1/16 one clock cycle is up to 10 % of a
 //     type's light). With short windows (a Triggered table) the unit is close
@@ -93,12 +94,9 @@ constexpr uint32_t kAllColumns = 0xFFFFFu;
 constexpr uint8_t kNumRanges = 7;
 inline bool range_valid(uint8_t range) { return range < kNumRanges; }
 
-// Dead time per LED type, ns (violet, blue, yellow, orange-red on v0.5; 10-10
-// bench 2026-12-20, report 5j). v0.4 panels measured 37, 23, 26, 20.
-#ifndef DEAD_NS
-#define DEAD_NS 39, 25, 26, 13
-#endif
-constexpr uint16_t kDeadNs[Bank::kNumBanks] = {DEAD_NS};
+// Dead time per LED type: a column of the panel's type row (panel_types.h;
+// v0.5 panels 39, 25, 26, 13 ns, 10-10 bench 2026-12-20, report 5j; v0.4
+// panels 37, 23, 26, 20).
 
 // Longest row the scan runs, in ns: the row slot of the 1 kHz scan (1 ms /
 // 20 rows). Every table Bank::check_windows() accepts stays inside it.

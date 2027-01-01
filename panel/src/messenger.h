@@ -45,11 +45,19 @@ class Messenger {
         void on_cmd_set_trig_windows(Message &msg);
         void on_cmd_set_panel_info(Message &msg);
 
+        // True (and PE06 raised) if pat_ would light a pixel (a lit pixel and
+        // a range that exists) and the panel has no known type: the frame
+        // must not be queued.
+        bool refuse_untyped();
+
         // Rate-limited error raise. Tries to enqueue a slot index for core 1
         // to display; under sustained errors (parity storm), additional
         // raises within ERROR_RATE_LIMIT_US are counted but not enqueued.
         // Returns true if the request was sent to core 1.
-        bool raise_error(uint32_t slot);
+        // `rate_limited` false (PE06 only): the glyph may come again as soon
+        // as the last one is over, so a panel with no known type keeps
+        // showing it for as long as lit frames are sent.
+        bool raise_error(uint32_t slot, bool rate_limited = true);
 
 };
 

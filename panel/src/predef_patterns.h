@@ -8,7 +8,7 @@
 //
 // V1 catalog:
 //   slot   0     : "ERR"      (canonical fallback error glyph; required)
-//   slots 1..99  : PE01..PE99 (only PE01-PE05 populated)
+//   slots 1..99  : PE01..PE99 (only PE01-PE06 populated; PE06 = no known panel type, panel_types.h)
 //   slots 100..199: CE00..CE99 (only CE00 populated)
 //   slots 200+    : reserved for V3 test/calibration patterns
 //
