@@ -9,14 +9,19 @@ numbers (`test/test_panel_types`); nothing of this branch has run on a panel.
 
 ## Image
 
-Source: panel repository branch `claude/one-image-panel-types`, built with `pixi run release`.
+Source: panel repository branch `claude/one-image-panel-types`, commit `aede9a9`, built with
+`pixi run release`.
 
 | File | Panels | Size | CRC32 of the file | Image CRC32 (footer) | Footer name |
 |---|---|---|---|---|---|
-| `g6-panel-v0.3.1.bin` | all 20 | IMAGE_SIZE bytes | IMAGE_FILE_CRC | IMAGE_CRC | `IMAGE_NAME` |
+| `g6-panel-v0.3.1.bin` | all 20 | 145856 bytes (image 145824 + footer 32) | 0x9AECBEBD | 0x86E15C94 | `aede9a93` |
 
-Copy: notes folder `panel-one-image-2027-01-01/`. A build from the tag will have another footer
-name (`g6-panel-v0.9.0`) and so another file CRC; this test is of the branch build.
+Copy: notes folder `panel-one-image-2027-01-01/` (with the `.uf2`, 291840 bytes, CRC32
+0xAEF54F49, and `manifest.json`). The image CRC does not depend on the commit: the application
+does not carry the footer name. A build from a later commit or from the tag has another footer
+name (`g6-panel-v0.9.0` from the tag) and so another file CRC, and must give the same image CRC
+`0x86E15C94` if the firmware source is the same; check that in the release before a rig gets it.
+The running-app CRC a panel reports after programming is the image CRC.
 
 Arena before the test: `floor2` on all 20 panels (v0.5 image 0xACB495AB on 1 to 10, v0.4 image
 0xCB0A8D8B on 11 to 20). Back-out: those two images
