@@ -7,6 +7,7 @@
 #include "isp.h"
 #include "diag.h"
 #include "bank_store.h"
+#include "bcm.h"
 #include "single_led_logic.h"
 #include "reply_tail_logic.h"
 #include "display_scan_twopio.h"
@@ -298,6 +299,19 @@ void diag_service_commands() {
             Serial.print(" rows="); Serial.print((unsigned long)((pins >> 20) & 0xFFFFFu), HEX);
             Serial.print(" t="); Serial.println((unsigned long)millis());
         }
+        // 'P': the scan data core 1 last built, to check which window table
+        // a pattern uses without a trigger source: per plane, the PIO delay
+        // (cycles; lit time = delay + 5) and the OR of all rows' column words.
+        else if (c == 'P') {
+            Serial.print("PLANES cyc_per_us="); Serial.print((unsigned long)cycles_per_us);
+            for (int q = 0; q < BCM_MAX_PLANES; q++) {
+                uint32_t wor = 0;
+                for (int r = 0; r < PANEL_SIZE; r++) wor |= bcm_plane_data[r][q][0];
+                Serial.print(' '); Serial.print((unsigned long)bcm_plane_data[0][q][1]);
+                Serial.print(':'); Serial.print((unsigned long)wor, HEX);
+            }
+            Serial.println();
+        }
         else if (c == 'R') {
             Serial.print("XS busy="); Serial.print(panel_spi_debug_script_busy() ? 1 : 0);
             Serial.print(" stale="); Serial.print((unsigned long)panel_spi_debug_tx_stale());
@@ -414,6 +428,10 @@ Messenger::Messenger(queue_t &display_queue, queue_t &error_request_queue)
             [this](Message &msg){this -> on_cmd_set_bank_windows(msg);} });
     cmd_umap_.insert( { CMD_ID_GET_BANK_WINDOWS,
             [this](Message &msg){this -> on_cmd_get_bank_windows(msg);} });
+    cmd_umap_.insert( { CMD_ID_SET_TRIG_WINDOWS,
+            [this](Message &msg){this -> on_cmd_set_trig_windows(msg);} });
+    cmd_umap_.insert( { CMD_ID_SET_PANEL_INFO,
+            [this](Message &msg){this -> on_cmd_set_panel_info(msg);} });
 
     // ISP (in-system programming) opcodes 0xE4–0xE9 — dispatched to the ISP
     // receiver (isp.cpp), which arms an extended multi-byte CIPO reply driven on
@@ -682,7 +700,7 @@ void Messenger::update() {
         Isp::notify_host_command();
     }
 
-    // A 0x05 store or erase is flash work too (tens of ms, core 1 parked), so
+    // A 0x05 / 0x07 / 0x08 store or erase is flash work too (tens of ms, core 1 parked), so
     // it also runs only now, after this transaction's reply is armed.
     if (BankStore::deferred_pending()) {
         Display::wait_static_led_dark();
@@ -832,10 +850,32 @@ void Messenger::on_cmd_set_bank_windows(Message &msg) {
 
 
 void Messenger::on_cmd_get_bank_windows(Message &msg) {
-    // V3 0x06: the 3-byte payload is reserved and ignored. Arms the extended
-    // reply; update() drives it on the next transaction.
-    (void)msg;
-    BankStore::arm_reply();
+    // V3 0x06: payload byte 0 picks the page (scan configuration, Triggered
+    // table, panel identity). Arms the extended reply; update() drives it on
+    // the next transaction.
+    if (!BankStore::arm_reply(msg.payload_at(0))) {
+        raise_error(PREDEF_SLOT_PE05);
+    }
+}
+
+
+void Messenger::on_cmd_set_trig_windows(Message &msg) {
+    // V3 0x07: apply (and optionally store or erase) the Triggered table.
+    uint8_t payload[BankStore::kSetPayloadLen];
+    for (size_t i = 0; i < sizeof(payload); i++) payload[i] = msg.payload_at(i);
+    if (!BankStore::handle_set_trig(payload)) {
+        raise_error(PREDEF_SLOT_PE05);
+    }
+}
+
+
+void Messenger::on_cmd_set_panel_info(Message &msg) {
+    // V3 0x08: store or erase the panel-info record.
+    uint8_t payload[BankStore::kSetPayloadLen];
+    for (size_t i = 0; i < sizeof(payload); i++) payload[i] = msg.payload_at(i);
+    if (!BankStore::handle_set_info(payload)) {
+        raise_error(PREDEF_SLOT_PE05);
+    }
 }
 
 

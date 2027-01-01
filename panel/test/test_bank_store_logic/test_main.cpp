@@ -230,6 +230,241 @@ void test_reply_without_record_and_flag_cases() {
   TEST_ASSERT_EQUAL_HEX8(kFlagStoredValid | kFlagStoreFailed, flags_of(s));
 }
 
+// --- Triggered table ---------------------------------------------------------
+
+static void raw_payload(uint8_t cmd, uint8_t *p, uint8_t action, uint8_t b1,
+                        const uint8_t body[8]) {
+  p[0] = action; p[1] = b1;
+  memcpy(p + 2, body, 8);
+  p[10] = set_check(cmd, p);
+}
+
+static void trig_payload(uint8_t *p, uint8_t action, uint8_t b1,
+                         uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
+  uint8_t body[8];
+  put16(body, a); put16(body + 2, b); put16(body + 4, c); put16(body + 6, d);
+  raw_payload(kCmdSetTrig, p, action, b1, body);
+}
+
+void test_trig_derived_is_a_third_rounded() {
+  const uint16_t std_ns[4] = {4200, 5500, 12700, 22500};
+  uint16_t t[4];
+  derive_trig(std_ns, 1.0f / 3.0f, t);
+  const uint16_t want[4] = {1400, 1833, 4233, 7500};
+  TEST_ASSERT_EQUAL_UINT16_ARRAY(want, t, 4);
+  const uint16_t edge[4] = {0, 1, 2, 45000};       // a bank that is on never reads 0
+  derive_trig(edge, 1.0f / 3.0f, t);
+  const uint16_t want2[4] = {0, 1, 1, 15000};
+  TEST_ASSERT_EQUAL_UINT16_ARRAY(want2, t, 4);
+  // The longest standard table derives to no more than the Triggered limit.
+  const uint16_t longest[4] = {12000, 12000, 12000, 12000};
+  derive_trig(longest, 1.0f / 3.0f, t);
+  TEST_ASSERT_EQUAL(Bank::WindowCheck::Ok, Bank::check_trig_windows(t));
+}
+
+void test_trig_set_parse_and_rejects() {
+  uint8_t p[kSetPayloadLen];
+  uint8_t action = 99;
+  uint16_t w[4] = {1, 2, 3, 4};
+  trig_payload(p, kActionStore, 0, 3000, 0, 5000, 4000);    // one bank skipped
+  TEST_ASSERT_TRUE(parse_set_trig(p, action, w));
+  TEST_ASSERT_EQUAL(kActionStore, action);
+  const uint16_t want[4] = {3000, 0, 5000, 4000};
+  TEST_ASSERT_EQUAL_UINT16_ARRAY(want, w, 4);
+
+  trig_payload(p, kActionApply, 0, 45000, 0, 0, 0);         // one bank may take a whole row
+  TEST_ASSERT_TRUE(parse_set_trig(p, action, w));
+  trig_payload(p, kActionStore, 0, 3000, 0, 5000, 4000);
+  TEST_ASSERT_TRUE(parse_set_trig(p, action, w));
+
+  trig_payload(p, kActionApply, 1, 3000, 0, 5000, 4000);    // reserved byte set
+  TEST_ASSERT_FALSE(parse_set_trig(p, action, w));
+  trig_payload(p, kActionApply, 0, 45001, 0, 0, 0);         // one window too long
+  TEST_ASSERT_FALSE(parse_set_trig(p, action, w));
+  trig_payload(p, kActionApply, 0, 12000, 12000, 12000, 12001);   // total over 48 us
+  TEST_ASSERT_FALSE(parse_set_trig(p, action, w));
+  trig_payload(p, kActionApply, 0, 12000, 12000, 12000, 12000);   // the longest legal table
+  TEST_ASSERT_TRUE(parse_set_trig(p, action, w));
+  trig_payload(p, kActionStore, 0, 3000, 0, 5000, 4000);
+  TEST_ASSERT_TRUE(parse_set_trig(p, action, w));
+  trig_payload(p, 3, 0, 3000, 0, 5000, 4000);               // unknown action
+  TEST_ASSERT_FALSE(parse_set_trig(p, action, w));
+  trig_payload(p, kActionStore, 0, 3000, 0, 5000, 4000);
+  p[10] ^= 0x01;                                            // bad check byte
+  TEST_ASSERT_FALSE(parse_set_trig(p, action, w));
+  TEST_ASSERT_EQUAL_UINT16_ARRAY(want, w, 4);               // untouched by rejects
+
+  trig_payload(p, kActionErase, 0x55, 60000, 60000, 60000, 60000);
+  TEST_ASSERT_TRUE(parse_set_trig(p, action, w));           // erase ignores the rest
+  TEST_ASSERT_EQUAL(kActionErase, action);
+}
+
+void test_set_payloads_do_not_cross_between_commands() {
+  // 0x05, 0x07 and 0x08 have the same length. A payload made for one must
+  // not pass as another (bit errors in the command id), store or erase.
+  uint8_t p[kSetPayloadLen];
+  uint8_t action;
+  Config c;
+  uint16_t w[4];
+  Info info;
+  for (uint8_t act : {kActionStore, kActionErase}) {
+    trig_payload(p, act, 0, 3000, 0, 5000, 4000);
+    TEST_ASSERT_TRUE(parse_set_trig(p, action, w));
+    TEST_ASSERT_FALSE(parse_set(p, action, c));
+    TEST_ASSERT_FALSE(parse_set_info(p, action, info));
+
+    const uint8_t body[8] = {5, 0, 0x78, 0x56, 0x34, 0x12, 0x79, 0x26};
+    raw_payload(kCmdSetInfo, p, act, 0, body);
+    TEST_ASSERT_TRUE(parse_set_info(p, action, info));
+    TEST_ASSERT_FALSE(parse_set(p, action, c));
+    TEST_ASSERT_FALSE(parse_set_trig(p, action, w));
+
+    set_payload(p, act, 0, 3000, 0, 5000, 4000);             // a 0x05 payload
+    TEST_ASSERT_TRUE(parse_set(p, action, c));
+    TEST_ASSERT_FALSE(parse_set_trig(p, action, w));
+    TEST_ASSERT_FALSE(parse_set_info(p, action, info));
+  }
+  TEST_ASSERT_EQUAL_HEX8(CMD_ID_SET_TRIG_WINDOWS, kCmdSetTrig);
+  TEST_ASSERT_EQUAL_HEX8(CMD_ID_SET_PANEL_INFO, kCmdSetInfo);
+  // Fixed bytes, worked out by hand outside this code base.
+  trig_payload(p, kActionStore, 0, 3000, 3500, 5000, 0);
+  TEST_ASSERT_EQUAL_HEX8(0x0D, p[10]);
+}
+
+void test_trig_record_round_trip_and_is_not_a_std_record() {
+  const uint16_t w[4] = {3000, 0, 5000, 4000};
+  uint8_t rec[kRecordLen];
+  pack_trig_record(w, rec);
+  uint16_t back[4] = {9, 9, 9, 9};
+  TEST_ASSERT_TRUE(unpack_trig_record(rec, kRecordLen, back));
+  TEST_ASSERT_EQUAL_UINT16_ARRAY(w, back, 4);
+  Config c;
+  TEST_ASSERT_FALSE(unpack_record(rec, kRecordLen, c));     // tags keep the files apart
+  Info i;
+  TEST_ASSERT_FALSE(unpack_info_record(rec, kRecordLen, i));
+  for (size_t bit = 0; bit < kRecordLen * 8; bit++) {
+    uint8_t bad[kRecordLen];
+    memcpy(bad, rec, kRecordLen);
+    bad[bit / 8] ^= (uint8_t)(1u << (bit % 8));
+    TEST_ASSERT_FALSE(unpack_trig_record(bad, kRecordLen, back));
+  }
+  TEST_ASSERT_FALSE(unpack_trig_record(rec, kRecordLen - 1, back));
+  const uint16_t too_long[4] = {12000, 12000, 12000, 12001};   // a record from looser limits
+  pack_trig_record(too_long, rec);
+  TEST_ASSERT_FALSE(unpack_trig_record(rec, kRecordLen, back));
+}
+
+void test_trig_reply_layout_and_flags() {
+  TrigState s;
+  s.set = true;
+  const uint16_t a[4] = {3000, 0, 5000, 4000};
+  memcpy(s.active, a, sizeof(a));
+  s.applied = true;
+  s.stored_valid = true;
+  memcpy(s.stored, a, sizeof(a));
+  uint8_t out[kReplyLen];
+  pack_trig_reply(s, 0, out);
+  TEST_ASSERT_EQUAL_HEX8(0, out[0]);
+  TEST_ASSERT_EQUAL_HEX8(kFormatTrig, out[1]);
+  TEST_ASSERT_EQUAL_HEX8(kFlagApplied | kFlagStoredValid | kFlagMatchStored, out[2]);
+  TEST_ASSERT_EQUAL_HEX8(0, out[3]);
+  TEST_ASSERT_EQUAL_UINT16(3000, get16(out + 4));
+  TEST_ASSERT_EQUAL_UINT16(4000, get16(out + 10));
+  TEST_ASSERT_EQUAL_HEX8(0, out[12]);
+  TEST_ASSERT_EQUAL_UINT16(5000, get16(out + 17));
+  TEST_ASSERT_EQUAL_HEX8(crc8(out, kReplyLen - 1), out[kReplyLen - 1]);
+
+  TrigState d;                      // nothing set, nothing stored: derived
+  const uint16_t dv[4] = {1400, 1833, 4233, 7500};
+  memcpy(d.active, dv, sizeof(dv));
+  d.applied = true;
+  pack_trig_reply(d, 0, out);
+  TEST_ASSERT_EQUAL_HEX8(kFlagApplied | kFlagDerived, out[2]);
+  TEST_ASSERT_EQUAL_UINT16(1833, get16(out + 6));
+  TEST_ASSERT_EQUAL_HEX8(kNoStoredMode, out[12]);
+  TEST_ASSERT_EQUAL_UINT16(0, get16(out + 13));
+
+  s.active[0] = 3100;               // set for the session, differs from stored
+  TEST_ASSERT_EQUAL_HEX8(kFlagApplied | kFlagStoredValid, trig_flags_of(s));
+  s.set = false;                    // erased in RAM while a record exists
+  s.store_failed = true;
+  TEST_ASSERT_EQUAL_HEX8(kFlagApplied | kFlagStoredValid | kFlagDerived | kFlagStoreFailed,
+                         trig_flags_of(s));
+}
+
+// --- Panel info and the configuration checksum --------------------------------
+
+void test_info_set_parse_record_and_reply() {
+  const uint8_t body[8] = {0x05, 0x00, 0x78, 0x56, 0x34, 0x12, 0x4A, 0x26};
+  uint8_t p[kSetPayloadLen];
+  uint8_t action = 99;
+  Info info;
+  raw_payload(kCmdSetInfo, p, kActionStore, 0, body);
+  TEST_ASSERT_TRUE(parse_set_info(p, action, info));
+  TEST_ASSERT_EQUAL(kActionStore, action);
+  TEST_ASSERT_EQUAL_UINT16(5, info.type);
+  TEST_ASSERT_EQUAL_HEX32(0x12345678, info.serial);
+  TEST_ASSERT_EQUAL_UINT16(0x264A, info.date);
+
+  raw_payload(kCmdSetInfo, p, kActionApply, 0, body);                    // no "session only" label
+  TEST_ASSERT_FALSE(parse_set_info(p, action, info));
+  raw_payload(kCmdSetInfo, p, kActionStore, 1, body);                    // reserved byte set
+  TEST_ASSERT_FALSE(parse_set_info(p, action, info));
+  raw_payload(kCmdSetInfo, p, kActionStore, 0, body);
+  p[10] ^= 0x80;
+  TEST_ASSERT_FALSE(parse_set_info(p, action, info));
+  raw_payload(kCmdSetInfo, p, kActionErase, 7, body);
+  TEST_ASSERT_TRUE(parse_set_info(p, action, info));
+  TEST_ASSERT_EQUAL(kActionErase, action);
+
+  uint8_t rec[kRecordLen];
+  pack_info_record(info, rec);
+  Info back;
+  TEST_ASSERT_TRUE(unpack_info_record(rec, kRecordLen, back));
+  TEST_ASSERT_TRUE(same(info, back));
+  for (size_t bit = 0; bit < kRecordLen * 8; bit++) {
+    uint8_t bad[kRecordLen];
+    memcpy(bad, rec, kRecordLen);
+    bad[bit / 8] ^= (uint8_t)(1u << (bit % 8));
+    TEST_ASSERT_FALSE(unpack_info_record(bad, kRecordLen, back));
+  }
+
+  const uint8_t chip[kChipIdLen] = {0x1C, 0x8D, 0x27, 0x44, 0x3D, 0xD6, 0x02, 0x0A};
+  uint8_t out[kReplyLen];
+  pack_info_reply(chip, true, true, info, false, 0xBEEF, 0, out);
+  TEST_ASSERT_EQUAL_HEX8(kFormatInfo, out[1]);
+  TEST_ASSERT_EQUAL_HEX8(kFlagApplied | kFlagStoredValid, out[2]);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(chip, out + 3, kChipIdLen);
+  TEST_ASSERT_EQUAL_UINT16(5, get16(out + 11));
+  TEST_ASSERT_EQUAL_HEX32(0x12345678, get32(out + 13));
+  TEST_ASSERT_EQUAL_UINT16(0x264A, get16(out + 17));
+  TEST_ASSERT_EQUAL_HEX16(0xBEEF, get16(out + 19));
+  TEST_ASSERT_EQUAL_HEX8(crc8(out, kReplyLen - 1), out[kReplyLen - 1]);
+
+  pack_info_reply(chip, false, false, info, true, 0xBEEF, 0, out);  // no record: label reads 0
+  TEST_ASSERT_EQUAL_HEX8(kFlagStoreFailed, out[2]);
+  TEST_ASSERT_EQUAL_UINT16(0, get16(out + 11));
+  TEST_ASSERT_EQUAL_HEX32(0, get32(out + 13));
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(chip, out + 3, kChipIdLen);
+}
+
+void test_config_crc_covers_mode_and_both_tables() {
+  const uint16_t a[4] = {7700, 9900, 16100, 11300};
+  uint16_t t[4];
+  derive_trig(a, 1.0f / 3.0f, t);
+  uint16_t base = config_crc(1, a, false, t);
+  // Fixed value, worked out outside this code base, so a host implementation
+  // can be checked against it: mode 1, the table above, derived Triggered
+  // table 2567, 3300, 5367, 3767.
+  TEST_ASSERT_EQUAL_HEX16(0x5790, base);
+  TEST_ASSERT_NOT_EQUAL(base, config_crc(0, a, false, t));
+  TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a, true, t));   // set or derived differ
+  uint16_t a2[4] = {7700, 9900, 16100, 11301};
+  TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a2, false, t));
+  uint16_t t2[4] = {t[0], t[1], t[2], 0};
+  TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a, false, t2));
+}
+
 // --- protocol table ----------------------------------------------------------
 
 void test_opcodes_lengths_and_version() {
@@ -249,6 +484,17 @@ void test_none_of_the_new_commands_counts_as_content() {
   TEST_ASSERT_FALSE(Isp::retires_boot_indicator(CMD_ID_HOLD_SINGLE_LED));
   TEST_ASSERT_FALSE(Isp::retires_boot_indicator(CMD_ID_SET_BANK_WINDOWS));
   TEST_ASSERT_FALSE(Isp::retires_boot_indicator(CMD_ID_GET_BANK_WINDOWS));
+  TEST_ASSERT_FALSE(Isp::retires_boot_indicator(CMD_ID_SET_TRIG_WINDOWS));
+  TEST_ASSERT_FALSE(Isp::retires_boot_indicator(CMD_ID_SET_PANEL_INFO));
+}
+
+void test_trig_and_info_opcodes() {
+  TEST_ASSERT_EQUAL_HEX8(0x07, CMD_ID_SET_TRIG_WINDOWS);
+  TEST_ASSERT_EQUAL_HEX8(0x08, CMD_ID_SET_PANEL_INFO);
+  TEST_ASSERT_EQUAL(kSetPayloadLen, PAYLOAD_SIZE_UMAP.at(CMD_ID_SET_TRIG_WINDOWS));
+  TEST_ASSERT_EQUAL(kSetPayloadLen, PAYLOAD_SIZE_UMAP.at(CMD_ID_SET_PANEL_INFO));
+  TEST_ASSERT_EQUAL(CMD_PROTOCOL_V3, command_protocol_version(CMD_ID_SET_TRIG_WINDOWS));
+  TEST_ASSERT_EQUAL(CMD_PROTOCOL_V3, command_protocol_version(CMD_ID_SET_PANEL_INFO));
 }
 
 int main(int, char **) {
@@ -265,7 +511,15 @@ int main(int, char **) {
   RUN_TEST(test_record_rejects_wrong_length_blank_and_invalid_table);
   RUN_TEST(test_reply_layout_with_stored_record);
   RUN_TEST(test_reply_without_record_and_flag_cases);
+  RUN_TEST(test_trig_derived_is_a_third_rounded);
+  RUN_TEST(test_trig_set_parse_and_rejects);
+  RUN_TEST(test_set_payloads_do_not_cross_between_commands);
+  RUN_TEST(test_trig_record_round_trip_and_is_not_a_std_record);
+  RUN_TEST(test_trig_reply_layout_and_flags);
+  RUN_TEST(test_info_set_parse_record_and_reply);
+  RUN_TEST(test_config_crc_covers_mode_and_both_tables);
   RUN_TEST(test_opcodes_lengths_and_version);
+  RUN_TEST(test_trig_and_info_opcodes);
   RUN_TEST(test_none_of_the_new_commands_counts_as_content);
   return UNITY_END();
 }

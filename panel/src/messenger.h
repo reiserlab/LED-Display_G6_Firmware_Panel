@@ -42,6 +42,8 @@ class Messenger {
         void on_cmd_hold_single_led(Message &msg);
         void on_cmd_set_bank_windows(Message &msg);
         void on_cmd_get_bank_windows(Message &msg);
+        void on_cmd_set_trig_windows(Message &msg);
+        void on_cmd_set_panel_info(Message &msg);
 
         // Rate-limited error raise. Tries to enqueue a slot index for core 1
         // to display; under sustained errors (parity storm), additional

@@ -5,8 +5,9 @@
 
 #include "bank_store_logic.h"
 
-// Stored scan configuration (scan mode + bank-window table) and the v3
-// commands 0x05 SET_BANK_WINDOWS / 0x06 GET_BANK_WINDOWS. Wire formats and the
+// Stored scan configuration (scan mode + bank-window table), Triggered table
+// and panel-info record, and the v3 commands 0x05 SET_BANK_WINDOWS, 0x06
+// GET_BANK_WINDOWS, 0x07 SET_TRIG_WINDOWS and 0x08 SET_PANEL_INFO. Wire formats and the
 // record layout are in bank_store_logic.h.
 //
 // Everything here runs on core 0. A configuration reaches the scan through
@@ -18,11 +19,11 @@ namespace BankStore {
 
 // Call once from the production loop() on core 0, after
 // Isp::boot_indicator_check() (LittleFS rule: not from setup()). Reads the
-// stored record and, if it is valid, makes it the scan configuration in place
+// stored records and makes the valid ones the scan configuration in place
 // of the build default. Reads only; never formats.
 void boot_load();
 
-// 0x05: validate the 10-byte payload, apply it to the scan and schedule the
+// 0x05: validate the 11-byte payload, apply it to the scan and schedule the
 // flash work, if any, for service_deferred(). False = rejected, nothing
 // changed.
 bool handle_set(const uint8_t *payload);
@@ -34,8 +35,14 @@ bool deferred_pending();
 // with no single-LED hold lit (Display::wait_static_led_dark()).
 void service_deferred();
 
-// 0x06 two-phase reply, same shape as the 0x02 diagnostics reply.
-void arm_reply();
+// 0x07 (Triggered table) and 0x08 (panel info): same contract as handle_set().
+bool handle_set_trig(const uint8_t *payload);
+bool handle_set_info(const uint8_t *payload);
+
+// 0x06 two-phase reply, same shape as the 0x02 diagnostics reply. `page`
+// selects what it reports (bank_store_logic.h); false = unknown page, nothing
+// armed.
+bool arm_reply(uint8_t page);
 bool response_pending();
 void service_pending();
 

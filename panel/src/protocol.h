@@ -93,6 +93,11 @@ enum CommandId: uint8_t {
     CMD_ID_HOLD_SINGLE_LED   = 0x04,
     CMD_ID_SET_BANK_WINDOWS  = 0x05,
     CMD_ID_GET_BANK_WINDOWS  = 0x06,
+    //   0x07                 — Set the Triggered (2P line-sync) window table
+    //   0x08                 — Set the stored panel-info record
+    //                          (both in bank_store_logic.h; read with 0x06)
+    CMD_ID_SET_TRIG_WINDOWS  = 0x07,
+    CMD_ID_SET_PANEL_INFO    = 0x08,
 
     // ---- ISP (header 0x01/0x81) — in-system programming of panel firmware ----
     // See isp.{h,cpp}. Replies are extended (multi-byte CIPO), driven on a
@@ -120,7 +125,9 @@ extern const size_t PAYLOAD_DISPLAY_PSRAM_DUTY;  // 3 B: 16-bit LE index + 1 B d
 extern const size_t PAYLOAD_QUERY_DIAGNOSTIC;    // 3 B: reserved (pads the message to 5 bytes)
 extern const size_t PAYLOAD_HOLD_SINGLE_LED;     // 3 B: row, col, hold (10 ms units)
 extern const size_t PAYLOAD_SET_BANK_WINDOWS;    // 11 B: action, mode, 4 x uint16 LE ns, crc8
-extern const size_t PAYLOAD_GET_BANK_WINDOWS;    // 3 B: reserved (pads the message to 5 bytes)
+extern const size_t PAYLOAD_GET_BANK_WINDOWS;    // 3 B: page, 2 reserved
+extern const size_t PAYLOAD_SET_TRIG_WINDOWS;    // 11 B: action, 0, 4 x uint16 LE ns, crc8
+extern const size_t PAYLOAD_SET_PANEL_INFO;      // 11 B: action, 0, type, serial, date, crc8
 extern const size_t MESSAGE_MINIMUM_SIZE;
 
 // Per-command protocol version (header bits 0..6) that an opcode belongs to.

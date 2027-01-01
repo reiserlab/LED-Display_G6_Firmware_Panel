@@ -7,7 +7,8 @@
 #include "bank_logic.h"
 
 // Arduino-free logic for the stored scan configuration (scan mode + the
-// bank-window table) and the two v3 commands that set and read it. Shared by
+// bank-window table), the Triggered table and the panel-info record, and the
+// v3 commands that set and read them (0x05 to 0x08). Shared by
 // the firmware (bank_store.cpp) and the host unit tests
 // (test/test_bank_store_logic/): keep it free of Arduino, pico-sdk and Eigen.
 //
@@ -44,9 +45,16 @@
 //     stored writes nothing.) The new record replaces the old one in one
 //     step: a power loss during a store leaves the old record or the new one.
 //     A stored record outlives firmware updates in both directions: erase it
-//     (action 2) to get a panel back to its build default.
+//     (action 2) to get a panel back to its build default. Erase touches
+//     this record only: a stored Triggered table or panel-info record stays
+//     (erase those with 0x07 and 0x08).
+//     Store or erase only with the display stopped: the flash write parks
+//     the scan, so a Triggered display would miss or delay trigger edges.
 //
-//   GET_BANK_WINDOWS  0x06, v3 header, 3 reserved bytes (5 bytes in all).
+//   GET_BANK_WINDOWS  0x06, v3 header, 3-byte payload (5 bytes in all):
+//     [0] page: 0 = scan mode + standard table (below), 1 = Triggered table,
+//     2 = panel identity (both further down). [1..2] reserved, 0. An unknown
+//     page changes nothing and shows the PE05 glyph.
 //     Reply: driven on the controller's NEXT transaction on this panel, like
 //     the 0x02 diagnostics reply and with the same length:
 //     [status(1)] [payload(20)] [crc8] = 22 bytes; clock 24. CRC-8/AUTOSAR
@@ -206,6 +214,267 @@ inline void pack_reply(const State &s, uint8_t status, uint8_t *out) {
   out[kReplyLen - 1] = crc8(out, kReplyLen - 1);
 }
 
+// ============================================================================
+// Triggered table, panel identity and the configuration checksum.
+//
+// TRIGGERED TABLE. In bank-window mode a Triggered pattern (one row per
+// trigger edge, the 2P line-sync mode) lights each bank for the Triggered
+// table's time, in ns at duty 255, with no further scaling. The sum of the
+// four is the longest a row can be lit after one trigger. A bank with time 0
+// stays dark. A panel with no Triggered table set uses the standard table
+// divided by 3 (the 1.0 us Triggered base against the 3.0 us standard base),
+// as before this table existed. The legacy scan does not use either table.
+//
+//   SET_TRIG_WINDOWS  0x07, v3 header, 11-byte payload (13 bytes in all):
+//     [0]     action   0 = apply now, do not store
+//                      1 = apply now and store
+//                      2 = erase the stored table and return to the derived
+//                          table (standard / 3) now (bytes 1..9 are ignored)
+//     [1]     reserved, 0
+//     [2..9]  window   4 x uint16 little-endian, ns at duty 255. Limits as
+//                      for the standard table (one at most 45000, the four
+//                      together at most 48000). These are the scan's limits,
+//                      not a rig's: the HOST must check the sum, plus about
+//                      1 us trigger latency, against the scanner's gap and
+//                      line period before it sets a table.
+//     [10]    check    CRC-8/AUTOSAR over the command id (0x07) followed by
+//                      payload bytes 0..9. The command id is covered so that
+//                      bit errors cannot turn this command into 0x05 or 0x08,
+//                      which have the same length.
+//     Reply and timing: as SET_BANK_WINDOWS.
+//
+//   GET_BANK_WINDOWS page 1, payload format 2:
+//       [0]      format = kFormatTrig
+//       [1]      flags  bit 0 the scan runs the active configuration
+//                       bit 1 a valid stored Triggered table exists
+//                       bit 2 a table is set and equals the stored one
+//                       bit 3 no table is set: the active one is derived
+//                       bit 4 the last store or erase of this table failed
+//       [2]      reserved, 0
+//       [3..10]  active Triggered windows. If none is set these are the
+//                derived ones rounded to 1 ns; the scan computes them from
+//                the standard table directly and can differ by one clock
+//                cycle (6.7 ns) per window.
+//       [11]     0 if a stored table exists, kNoStoredMode (0xFF) if not
+//       [12..19] stored windows, 0 if there is none
+//
+// PANEL IDENTITY. The chip's unique 64-bit id (the same bytes as the USB
+// serial number) needs no storage. The panel-info record is a label written
+// when a panel is commissioned; the firmware stores and reports it and gives
+// it no meaning. The host defines the codes.
+//
+//   SET_PANEL_INFO  0x08, v3 header, 11-byte payload (13 bytes in all):
+//     [0]     action   1 = store, 2 = erase (bytes 1..9 are ignored)
+//     [1]     reserved, 0
+//     [2..3]  type     uint16 LE, panel type code
+//     [4..7]  serial   uint32 LE, board serial number
+//     [8..9]  date     uint16 LE, days since 2000-01-01
+//     [10]    check    CRC-8/AUTOSAR over the command id (0x08) followed by
+//                      payload bytes 0..9
+//     Reply and timing: as SET_BANK_WINDOWS with action 1 or 2.
+//
+//   GET_BANK_WINDOWS page 2, payload format 3:
+//       [0]      format = kFormatInfo
+//       [1]      flags  bit 0 the scan runs the configuration the checksum
+//                             describes (a change is applied within one frame)
+//                       bit 1 a valid panel-info record exists
+//                       bit 4 the last store or erase of the record failed
+//       [2..9]   chip id, 8 bytes, in the order of the USB serial string
+//       [10..11] type, [12..15] serial, [16..17] date (0 if no record)
+//       [18..19] configuration checksum, uint16 LE: CRC-16/CCITT-FALSE over 18
+//                bytes: the active scan mode, the active standard windows
+//                (8 bytes), 1 if a Triggered table is set or 0 if it is
+//                derived, and the active Triggered windows (8 bytes), all as
+//                pages 0 and 1 report them. A quick way to compare panels
+//                and to log a configuration; a 16-bit value can collide, so
+//                read pages 0 and 1 where the exact tables matter.
+//
+// A host must check the format byte of every reply: firmware older than this
+// ignores the page byte and answers every 0x06 with page 0 (format 1).
+
+constexpr uint8_t kPageStd    = 0;
+constexpr uint8_t kPageTrig   = 1;
+constexpr uint8_t kPageInfo   = 2;
+constexpr uint8_t kFormatTrig = 2;
+constexpr uint8_t kFormatInfo = 3;
+constexpr uint8_t kFlagDerived = 1u << 3;   // page 1: no Triggered table set
+constexpr size_t  kChipIdLen  = 8;
+
+inline uint32_t get32(const uint8_t *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+inline void put32(uint8_t *p, uint32_t v) {
+  p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+inline bool same_windows(const uint16_t a[Bank::kNumBanks], const uint16_t b[Bank::kNumBanks]) {
+  for (int k = 0; k < Bank::kNumBanks; k++) if (a[k] != b[k]) return false;
+  return true;
+}
+
+// The Triggered windows a panel uses when no Triggered table is set: the
+// standard table times `scale` (Triggered base / standard base, 1/3 in every
+// build so far), rounded to the nearest ns. A bank that is on never reports 0
+// (0 means "dark").
+inline void derive_trig(const uint16_t std_ns[Bank::kNumBanks], float scale,
+                        uint16_t out[Bank::kNumBanks]) {
+  for (int k = 0; k < Bank::kNumBanks; k++) {
+    uint32_t v = (uint32_t)((float)std_ns[k] * scale + 0.5f);
+    if (v == 0 && std_ns[k] != 0) v = 1;
+    out[k] = (uint16_t)(v > 0xFFFFu ? 0xFFFFu : v);
+  }
+}
+
+// Check byte of the 0x07 and 0x08 SET payloads: CRC-8 over the command id
+// followed by payload bytes 0..9.
+inline uint8_t set_check(uint8_t cmd_id, const uint8_t *payload) {
+  uint8_t b[1 + kSetCheckedLen];
+  b[0] = cmd_id;
+  for (size_t i = 0; i < kSetCheckedLen; i++) b[1 + i] = payload[i];
+  return crc8(b, sizeof(b));
+}
+constexpr uint8_t kCmdSetTrig = 0x07;
+constexpr uint8_t kCmdSetInfo = 0x08;
+
+// Parse a SET_TRIG_WINDOWS payload. False if the check byte is wrong, the
+// action is unknown or, for actions 0 and 1, the reserved byte is not 0 or
+// the table breaks the limits. `w` is untouched for erase and on false.
+inline bool parse_set_trig(const uint8_t *payload, uint8_t &action, uint16_t w[Bank::kNumBanks]) {
+  if (set_check(kCmdSetTrig, payload) != payload[kSetCheckedLen]) return false;
+  action = payload[0];
+  if (action == kActionErase) return true;
+  if (action != kActionApply && action != kActionStore) return false;
+  if (payload[1] != 0) return false;
+  uint16_t t[Bank::kNumBanks];
+  for (int k = 0; k < Bank::kNumBanks; k++) t[k] = get16(payload + 2 + 2 * k);
+  if (Bank::check_trig_windows(t) != Bank::WindowCheck::Ok) return false;
+  for (int k = 0; k < Bank::kNumBanks; k++) w[k] = t[k];
+  return true;
+}
+
+// Stored Triggered table: 'T' 'W', version, 0, 4 x uint16 LE, 2 reserved, CRC-16.
+constexpr uint8_t kTrigRecordVersion = 1;
+
+inline void pack_trig_record(const uint16_t w[Bank::kNumBanks], uint8_t out[kRecordLen]) {
+  out[0] = 'T'; out[1] = 'W'; out[2] = kTrigRecordVersion; out[3] = 0;
+  for (int k = 0; k < Bank::kNumBanks; k++) put16(out + 4 + 2 * k, w[k]);
+  out[12] = 0; out[13] = 0;
+  put16(out + 14, crc16(out, 14));
+}
+
+inline bool unpack_trig_record(const uint8_t *in, size_t len, uint16_t w[Bank::kNumBanks]) {
+  if (len != kRecordLen) return false;
+  if (in[0] != 'T' || in[1] != 'W' || in[2] != kTrigRecordVersion) return false;
+  if (get16(in + 14) != crc16(in, 14)) return false;
+  uint16_t t[Bank::kNumBanks];
+  for (int k = 0; k < Bank::kNumBanks; k++) t[k] = get16(in + 4 + 2 * k);
+  if (Bank::check_trig_windows(t) != Bank::WindowCheck::Ok) return false;
+  for (int k = 0; k < Bank::kNumBanks; k++) w[k] = t[k];
+  return true;
+}
+
+struct TrigState {
+  bool     set = false;                     // a Triggered table is set (else derived)
+  uint16_t active[Bank::kNumBanks] = {0, 0, 0, 0};   // the table in use, set or derived
+  bool     applied      = false;
+  bool     stored_valid = false;
+  uint16_t stored[Bank::kNumBanks] = {0, 0, 0, 0};
+  bool     store_failed = false;
+};
+
+inline uint8_t trig_flags_of(const TrigState &s) {
+  uint8_t f = 0;
+  if (s.applied) f |= kFlagApplied;
+  if (s.stored_valid) f |= kFlagStoredValid;
+  if (s.set && s.stored_valid && same_windows(s.active, s.stored)) f |= kFlagMatchStored;
+  if (!s.set) f |= kFlagDerived;
+  if (s.store_failed) f |= kFlagStoreFailed;
+  return f;
+}
+
+inline void pack_trig_reply(const TrigState &s, uint8_t status, uint8_t *out) {
+  out[0] = status;
+  uint8_t *p = out + 1;
+  p[0] = kFormatTrig;
+  p[1] = trig_flags_of(s);
+  p[2] = 0;
+  for (int k = 0; k < Bank::kNumBanks; k++) put16(p + 3 + 2 * k, s.active[k]);
+  p[11] = s.stored_valid ? 0 : kNoStoredMode;
+  for (int k = 0; k < Bank::kNumBanks; k++)
+    put16(p + 12 + 2 * k, s.stored_valid ? s.stored[k] : (uint16_t)0);
+  out[kReplyLen - 1] = crc8(out, kReplyLen - 1);
+}
+
+// ---- Panel info ------------------------------------------------------------
+struct Info {
+  uint16_t type   = 0;
+  uint32_t serial = 0;
+  uint16_t date   = 0;   // days since 2000-01-01
+};
+
+inline bool same(const Info &a, const Info &b) {
+  return a.type == b.type && a.serial == b.serial && a.date == b.date;
+}
+
+// Parse a SET_PANEL_INFO payload. Only store (1) and erase (2) exist.
+inline bool parse_set_info(const uint8_t *payload, uint8_t &action, Info &info) {
+  if (set_check(kCmdSetInfo, payload) != payload[kSetCheckedLen]) return false;
+  action = payload[0];
+  if (action == kActionErase) return true;
+  if (action != kActionStore) return false;
+  if (payload[1] != 0) return false;
+  info.type   = get16(payload + 2);
+  info.serial = get32(payload + 4);
+  info.date   = get16(payload + 8);
+  return true;
+}
+
+// Stored panel info: 'P' 'I', version, 0, type, serial, date, 2 reserved, CRC-16.
+constexpr uint8_t kInfoRecordVersion = 1;
+
+inline void pack_info_record(const Info &i, uint8_t out[kRecordLen]) {
+  out[0] = 'P'; out[1] = 'I'; out[2] = kInfoRecordVersion; out[3] = 0;
+  put16(out + 4, i.type); put32(out + 6, i.serial); put16(out + 10, i.date);
+  out[12] = 0; out[13] = 0;
+  put16(out + 14, crc16(out, 14));
+}
+
+inline bool unpack_info_record(const uint8_t *in, size_t len, Info &i) {
+  if (len != kRecordLen) return false;
+  if (in[0] != 'P' || in[1] != 'I' || in[2] != kInfoRecordVersion) return false;
+  if (get16(in + 14) != crc16(in, 14)) return false;
+  i.type = get16(in + 4); i.serial = get32(in + 6); i.date = get16(in + 10);
+  return true;
+}
+
+// The configuration checksum of page 2.
+inline uint16_t config_crc(uint8_t mode, const uint16_t std_ns[Bank::kNumBanks],
+                           bool trig_set, const uint16_t trig_ns[Bank::kNumBanks]) {
+  uint8_t b[2 + 4 * Bank::kNumBanks];
+  b[0] = mode;
+  for (int k = 0; k < Bank::kNumBanks; k++) put16(b + 1 + 2 * k, std_ns[k]);
+  b[9] = trig_set ? 1 : 0;
+  for (int k = 0; k < Bank::kNumBanks; k++) put16(b + 10 + 2 * k, trig_ns[k]);
+  return crc16(b, sizeof(b));
+}
+
+inline void pack_info_reply(const uint8_t chip_id[kChipIdLen], bool applied, bool info_valid,
+                            const Info &info, bool store_failed, uint16_t cfg_crc,
+                            uint8_t status, uint8_t *out) {
+  out[0] = status;
+  uint8_t *p = out + 1;
+  p[0] = kFormatInfo;
+  p[1] = (uint8_t)((applied ? kFlagApplied : 0) | (info_valid ? kFlagStoredValid : 0)
+                   | (store_failed ? kFlagStoreFailed : 0));
+  for (size_t k = 0; k < kChipIdLen; k++) p[2 + k] = chip_id[k];
+  put16(p + 10, info_valid ? info.type : (uint16_t)0);
+  put32(p + 12, info_valid ? info.serial : 0u);
+  put16(p + 16, info_valid ? info.date : (uint16_t)0);
+  put16(p + 18, cfg_crc);
+  out[kReplyLen - 1] = crc8(out, kReplyLen - 1);
+}
+
 }  // namespace BankStore
+
 
 #endif

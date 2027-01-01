@@ -23,6 +23,13 @@ static void print_scan_config() {
     }
     Serial.print("  sum="); Serial.print(Bank::window_total_ns(cfg.window_ns));
     Serial.println(cfg.mode == ScanMode::BankWindows ? "" : "  (used when bank windows are on)");
+    if (cfg.trig_set) {
+        Serial.print("Triggered table (ns at duty 255, set with 0x07):");
+        for (int k = 0; k < Bank::kNumBanks; k++) { Serial.print(' '); Serial.print(cfg.trig_ns[k]); }
+        Serial.print("  sum="); Serial.println(Bank::window_total_ns(cfg.trig_ns));
+    } else {
+        Serial.println("Triggered table: not set (standard windows scaled by the Triggered base)");
+    }
 }
 
 static void print_request_error(ScanConfigResult r) {

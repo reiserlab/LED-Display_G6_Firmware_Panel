@@ -30,6 +30,11 @@ struct ScanConfig {
     uint16_t window_ns[Bank::kNumBanks] = {
         Bank::kDefaultWindowNs[0], Bank::kDefaultWindowNs[1],
         Bank::kDefaultWindowNs[2], Bank::kDefaultWindowNs[3]};
+    // Triggered table (bank_store_logic.h): ns at duty 255, used as is for
+    // Triggered patterns in bank-window mode. Not set: the standard table
+    // scaled by the Triggered base, as before.
+    bool     trig_set = false;
+    uint16_t trig_ns[Bank::kNumBanks] = {0, 0, 0, 0};
 };
 
 enum class ScanConfigResult : uint8_t { Ok, WindowTooLong, TotalTooLong, QueueFull };
