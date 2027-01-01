@@ -52,3 +52,8 @@ PixelMatrix &Pattern::matrix() {
 }
 
 
+bool Pattern::any_lit() const {
+    return matrix_.any();
+}
+
+

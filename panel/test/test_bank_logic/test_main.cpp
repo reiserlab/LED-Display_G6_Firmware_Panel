@@ -31,11 +31,6 @@ void test_mask_bank_is_column_mod_4() {
 
 // --- window table limits -----------------------------------------------------
 
-void test_option_b_defaults_are_valid() {
-  TEST_ASSERT_EQUAL_UINT32(44900, window_total_ns(kDefaultWindowNs));
-  TEST_ASSERT_TRUE(check_windows(kDefaultWindowNs) == WindowCheck::Ok);
-}
-
 void test_window_limits() {
   const uint16_t zeros[4] = {0, 0, 0, 0};
   TEST_ASSERT_TRUE(check_windows(zeros) == WindowCheck::Ok);
@@ -64,7 +59,6 @@ int main(int, char **) {
   UNITY_BEGIN();
   RUN_TEST(test_masks_partition_the_20_columns);
   RUN_TEST(test_mask_bank_is_column_mod_4);
-  RUN_TEST(test_option_b_defaults_are_valid);
   RUN_TEST(test_window_limits);
   RUN_TEST(test_pio_delay_floor);
   return UNITY_END();

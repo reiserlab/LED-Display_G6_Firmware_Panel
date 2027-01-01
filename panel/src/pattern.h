@@ -28,6 +28,9 @@ class Pattern {
 
         PixelMatrix &matrix();
 
+        // True if any pixel is not 0 (an all-off frame has none).
+        bool any_lit() const;
+
         // DisplayMode::Static only (v3 0x04 debug hold): the one LED to hold
         // on, the longest on-time, and the sender's message count when the
         // command was queued (Display ends the hold when the count moves on).

@@ -605,8 +605,12 @@ void Messenger::update() {
     // even while an error glyph is showing (that is when the diagnostics
     // counters are most wanted); everything else is suppressed for the glyph's
     // duration.
+    // The panel label (0x08) is accepted as well: a panel with no known type
+    // shows PE06 for every lit frame, and the label is what ends that.
+    bool label_cmd   = cmd_id == CMD_ID_SET_PANEL_INFO;
     bool dispatch_ok = !err_active || cmd_id == CMD_ID_QUERY_DIAGNOSTIC
-                                   || cmd_id == CMD_ID_GET_BANK_WINDOWS;
+                                   || cmd_id == CMD_ID_GET_BANK_WINDOWS
+                                   || label_cmd;
     if (parity_ok && length_ok && protocol_ok && dispatch_ok) {
         if (cmd_umap_.count(cmd_id) > 0) {
             cmd_umap_.at(cmd_id)(msg);
@@ -682,7 +686,7 @@ void Messenger::update() {
     // Arm the CIPO confirmation for the next transaction, only on a fully valid
     // message. A byte-mismatched COMM_CHECK arms the {header, 0xFF, 0x00}
     // sentinel; any invalidity leaves the previous buffer untouched (per spec).
-    if (!err_active && parity_ok && length_ok && protocol_ok && cmd_ok) {
+    if ((!err_active || label_cmd) && parity_ok && length_ok && protocol_ok && cmd_ok) {
         uint8_t in_version = msg.header_byte() & 0b01111111;  // V1 only
         if (cmd_id == CMD_ID_COMMS_CHECK && !comm_check_ok_) {
             uint8_t hdr = Message::header_with_parity_for_3byte(
@@ -731,16 +735,28 @@ void Messenger::update() {
 }
 
 
-bool Messenger::raise_error(uint32_t slot) {
+bool Messenger::raise_error(uint32_t slot, bool rate_limited) {
     uint64_t now = time_us_64();
+    // PE06 (no known panel type) is not an error storm: it waits only until
+    // the last glyph is over, and a suppressed one does not push the next
+    // one out, so the glyph keeps coming while lit frames are sent.
+    const uint64_t limit = rate_limited ? ERROR_RATE_LIMIT_US : ERROR_DISPLAY_DURATION_US;
     // Allow the first ever raise (last_error_raised_us_ == 0) through even
     // though "now - 0" comfortably exceeds the rate-limit — defensive cast
     // would be needed only for hypothetical wrap-around (uint64 doesn't
     // wrap within firmware lifetime).
-    if (last_error_raised_us_ != 0 &&
-        (now - last_error_raised_us_) < ERROR_RATE_LIMIT_US) {
+    bool recent = last_error_raised_us_ != 0 && (now - last_error_raised_us_) < limit;
+    // A PE06 can end before its time (the panel got a type: display.cpp). If
+    // the type is gone again, the glyph is not showing and the time since
+    // the last one must not hide a true one. 100 ms is for core 1 to take
+    // the last raise.
+    if (recent && !rate_limited && !Display::error_display_active
+        && (now - last_error_raised_us_) >= 100000) {
+        recent = false;
+    }
+    if (recent) {
         error_suppressed_count_++;
-        last_error_raised_us_ = now;
+        if (rate_limited) last_error_raised_us_ = now;
         return false;
     }
     last_error_raised_us_ = now;
@@ -773,9 +789,24 @@ void Messenger::on_cmd_comms_check(Message &msg) {
 }
 
 
+bool Messenger::refuse_untyped() {
+    // A panel with no known type (panel_types.h) shows no frame: the scan
+    // has no window table or dead times for its LEDs. A frame that would
+    // light a pixel gets PE06. A frame that is dark anyway passes: all-off
+    // (a Stop), or a range that does not exist (dark by the range rule,
+    // scan_logic.h; it must not make light here either).
+    if (BankStore::type_known() || !pat_.any_lit() || !Scan::range_valid(pat_.range())) {
+        return false;
+    }
+    raise_error(PREDEF_SLOT_PE06, false);
+    return true;
+}
+
+
 void Messenger::on_cmd_display_gray_2(Message &msg) {
     bool err = false;
     msg.to_pattern(pat_, err);
+    if (refuse_untyped()) return;
     // S1.6: track queue overflow drops; surfaced in the serial heartbeat.
     if (!queue_try_add(&display_queue_, &pat_)) {
         queue_drops_++;
@@ -786,6 +817,7 @@ void Messenger::on_cmd_display_gray_2(Message &msg) {
 void Messenger::on_cmd_display_gray_16(Message &msg) {
     bool err = false;
     msg.to_pattern(pat_, err);
+    if (refuse_untyped()) return;
     if (!queue_try_add(&display_queue_, &pat_)) {
         queue_drops_++;
     }
@@ -814,6 +846,7 @@ void Messenger::on_cmd_display_psram(Message &msg) {
         raise_error(PREDEF_SLOT_PE05);
         return;
     }
+    if (refuse_untyped()) return;
     if (!queue_try_add(&display_queue_, &pat_)) {
         queue_drops_++;
     }

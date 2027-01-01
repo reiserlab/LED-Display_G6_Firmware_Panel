@@ -72,6 +72,7 @@ class Display {
         bool    saved_have_pattern_      = false;
         bool    saved_oneshot_pending_   = false;
         uint64_t error_until_us_         = 0;
+        uint32_t error_slot_             = 0;   // the glyph asked for (display.cpp: PE06 ends early)
 
         // V1 Triggered (cmd 0x12 / 0x32) free-running state. The row counter
         // starts at 0 on the transition into Triggered, wraps 19->0, and is
@@ -104,7 +105,7 @@ class Display {
 
         // LAB-286: core 1's copy of the scan configuration (scan mode and
         // window tables). Updated from scan_config_poll() at the top of
-        // update(); boots as the build default.
+        // update(); boots as the neutral scan (panel_types.h).
         ScanConfig scan_cfg_;
 
         // Scan period: show() waits BEFORE a scan until one
@@ -129,6 +130,8 @@ class Display {
         // Begin / end the error-display window (called only from core 1).
         void enter_error_display(uint32_t slot);
         void exit_error_display();
+        // The panel lost its type: go dark and restore nothing after a glyph.
+        void drop_host_content();
 };
 
 // ---- Scan timing instrumentation + target-period enforcement (S2.x) ----

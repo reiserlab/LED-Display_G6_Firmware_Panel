@@ -13,7 +13,12 @@ diag    = "python panel/tools/build_release.py --group diag"
 
 # Flash every connected v0.3.1 panel. See README.md "Flash & monitor".
 flash31                = { cmd = "python panel/tools/g6_flash.py --rev v0.3.1 --uf2 dist/g6-panel-v0.3.1.uf2", depends-on = ["release"] }
-flash31-github-release = "python panel/tools/g6_flash.py --rev v0.3.1"
+# Flash a PUBLISHED release, no local build. The task name says which series:
+# the two do not mix on one rig (g6: the controller sends a brightness range;
+# v1: 10-10 v1 rigs, panel-fw-v1.4.0). The old name flash31-github-release is
+# gone on purpose: a script that still calls it must choose.
+flash31-g6-release     = "python panel/tools/g6_flash.py --rev v0.3.1 --series g6"
+flash31-v1-release     = "python panel/tools/g6_flash.py --rev v0.3.1 --series v1"
 
 # Open a serial console on one panel by USB serial number. See README.md
 # "Flash & monitor".

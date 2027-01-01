@@ -12,6 +12,12 @@ pio run -d panel_controller -e pico_controller_v031
 pio run -d panel        -e pico_v031
 ```
 
+The production panel image serves every panel type and needs the type on the
+panel (its label, `panel/src/panel_types.h`): a peripheral with no label
+shows the error glyph `PE06` in place of this harness's lit frames. For a
+lone unlabeled panel build `pico_v031_bankwin` in place of `pico_v031`: it
+runs such a panel as type 103.
+
 ## Wiring pre-flight
 
 **Before powering up anything**, verify the following on the panel schematics

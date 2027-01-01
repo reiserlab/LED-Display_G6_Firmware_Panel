@@ -517,9 +517,15 @@ void test_info_set_parse_record_and_reply() {
 
   const uint8_t chip[kChipIdLen] = {0x1C, 0x8D, 0x27, 0x44, 0x3D, 0xD6, 0x02, 0x0A};
   uint8_t out[kReplyLen];
-  pack_info_reply(chip, true, true, info, false, 0xBEEF, 0, out);
+  pack_info_reply(chip, true, true, info, false, false, 0xBEEF, 0, out);
   TEST_ASSERT_EQUAL_HEX8(kFormatInfo, out[1]);
-  TEST_ASSERT_EQUAL_HEX8(kFlagApplied | kFlagStoredValid, out[2]);
+  // A label whose type code has no row: valid label, type not known.
+  // Bit 3 is always set: this firmware has the type table.
+  TEST_ASSERT_EQUAL_HEX8(kFlagApplied | kFlagStoredValid | kFlagTypeTable, out[2]);
+  pack_info_reply(chip, true, true, info, true, false, 0xBEEF, 0, out);
+  TEST_ASSERT_EQUAL_HEX8(kFlagApplied | kFlagStoredValid | kFlagTypeKnown | kFlagTypeTable, out[2]);
+  TEST_ASSERT_EQUAL_HEX8(0x04, kFlagTypeKnown);
+  TEST_ASSERT_EQUAL_HEX8(0x08, kFlagTypeTable);
   TEST_ASSERT_EQUAL_HEX8_ARRAY(chip, out + 3, kChipIdLen);
   TEST_ASSERT_EQUAL_UINT16(5, get16(out + 11));
   TEST_ASSERT_EQUAL_HEX32(0x12345678, get32(out + 13));
@@ -527,40 +533,59 @@ void test_info_set_parse_record_and_reply() {
   TEST_ASSERT_EQUAL_HEX16(0xBEEF, get16(out + 19));
   TEST_ASSERT_EQUAL_HEX8(crc8(out, kReplyLen - 1), out[kReplyLen - 1]);
 
-  pack_info_reply(chip, false, false, info, true, 0xBEEF, 0, out);  // no record: label reads 0
-  TEST_ASSERT_EQUAL_HEX8(kFlagStoreFailed, out[2]);
+  pack_info_reply(chip, false, false, info, false, true, 0xBEEF, 0, out);  // no record: label reads 0
+  TEST_ASSERT_EQUAL_HEX8(kFlagStoreFailed | kFlagTypeTable, out[2]);
   TEST_ASSERT_EQUAL_UINT16(0, get16(out + 11));
   TEST_ASSERT_EQUAL_HEX32(0, get32(out + 13));
   TEST_ASSERT_EQUAL_HEX8_ARRAY(chip, out + 3, kChipIdLen);
 }
 
-void test_config_crc_covers_mode_and_both_tables() {
+// The 18 bytes the checksum covered before the type table (firmware up to
+// the bench images of 2026-12-21): the first 18 of the 26 it covers now.
+static uint16_t crc_first_18(uint8_t mode, const uint16_t std_ns[4], bool trig_set,
+                             const uint16_t trig_ns[4], uint8_t trig_flags) {
+  uint8_t b[18];
+  b[0] = mode;
+  for (int k = 0; k < 4; k++) put16(b + 1 + 2 * k, std_ns[k]);
+  b[9] = (uint8_t)((trig_set ? 1 : 0) | (trig_flags << 1));
+  for (int k = 0; k < 4; k++) put16(b + 10 + 2 * k, trig_ns[k]);
+  return crc16(b, sizeof(b));
+}
+
+void test_config_crc_covers_mode_tables_and_dead_times() {
   const uint16_t a[4] = {7700, 9900, 16100, 11300};
+  const uint16_t dead[4] = {39, 25, 26, 13};
   uint16_t t[4];
   derive_trig(a, 1.0f / 3.0f, t);
-  uint16_t base = config_crc(1, a, false, t);
-  // Fixed value, worked out outside this code base, so a host implementation
-  // can be checked against it: mode 1, the table above, derived Triggered
-  // table 2567, 3300, 5367, 3767.
-  TEST_ASSERT_EQUAL_HEX16(0x5790, base);
-  TEST_ASSERT_NOT_EQUAL(base, config_crc(0, a, false, t));
-  TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a, true, t));   // set or derived differ
+  TEST_ASSERT_EQUAL(26, (int)kConfigCrcLen);
+  uint16_t base = config_crc(1, a, false, t, 0, dead);
+  // Fixed values, worked out outside this code base (Python, 2027-01-01), so
+  // a host implementation can be checked against them: mode 1, the table
+  // above, derived Triggered table 2567, 3300, 5367, 3767, dead times 39, 25,
+  // 26, 13.
+  TEST_ASSERT_EQUAL_HEX16(0x7BB8, base);
+  // The value the bench images reported for the same panel (18 bytes).
+  TEST_ASSERT_EQUAL_HEX16(0x5790, crc_first_18(1, a, false, t, 0));
+  TEST_ASSERT_NOT_EQUAL(base, config_crc(0, a, false, t, 0, dead));
+  TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a, true, t, 0, dead));   // set or derived differ
   uint16_t a2[4] = {7700, 9900, 16100, 11301};
-  TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a2, false, t));
+  TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a2, false, t, 0, dead));
   uint16_t t2[4] = {t[0], t[1], t[2], 0};
-  TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a, false, t2));
-  // The trigger edge is part of it; the falling edge leaves the value as it
-  // was before the edge could be set.
-  TEST_ASSERT_EQUAL_HEX16(base, config_crc(1, a, false, t, 0));
-  uint16_t set_fall = config_crc(1, a, true, t, 0);
-  uint16_t set_rise = config_crc(1, a, true, t, kTrigRising);
-  TEST_ASSERT_EQUAL_HEX16(0xBCB3, set_fall);                // fixed value, as above
-  TEST_ASSERT_EQUAL_HEX16(config_crc(1, a, true, t), set_fall);
-  TEST_ASSERT_NOT_EQUAL(set_fall, set_rise);
+  TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a, false, t2, 0, dead));
+  // Every dead time is part of it.
+  for (int k = 0; k < 4; k++) {
+    uint16_t d2[4] = {dead[0], dead[1], dead[2], dead[3]};
+    d2[k]++;
+    TEST_ASSERT_NOT_EQUAL(base, config_crc(1, a, false, t, 0, d2));
+  }
+  // The trigger edge is part of it.
+  uint16_t set_fall = config_crc(1, a, true, t, 0, dead);
+  uint16_t set_rise = config_crc(1, a, true, t, kTrigRising, dead);
+  TEST_ASSERT_EQUAL_HEX16(0x6B5A, set_fall);                // fixed values, as above
+  TEST_ASSERT_EQUAL_HEX16(0x4A9E, set_rise);                // Triggered state byte 0x03
   TEST_ASSERT_NOT_EQUAL(base, set_rise);
-  // Fixed value for a host: the same tables, table set, rising edge
-  // (Triggered state byte 0x03).
-  TEST_ASSERT_EQUAL_HEX16(0x7AD4, set_rise);
+  TEST_ASSERT_EQUAL_HEX16(0xBCB3, crc_first_18(1, a, true, t, 0));
+  TEST_ASSERT_EQUAL_HEX16(0x7AD4, crc_first_18(1, a, true, t, kTrigRising));
 }
 
 // --- protocol table ----------------------------------------------------------
@@ -616,7 +641,7 @@ int main(int, char **) {
   RUN_TEST(test_trig_record_round_trip_and_is_not_a_std_record);
   RUN_TEST(test_trig_reply_layout_and_flags);
   RUN_TEST(test_info_set_parse_record_and_reply);
-  RUN_TEST(test_config_crc_covers_mode_and_both_tables);
+  RUN_TEST(test_config_crc_covers_mode_tables_and_dead_times);
   RUN_TEST(test_opcodes_lengths_and_version);
   RUN_TEST(test_trig_and_info_opcodes);
   RUN_TEST(test_none_of_the_new_commands_counts_as_content);

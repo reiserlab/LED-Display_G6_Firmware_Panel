@@ -4,6 +4,7 @@
 #include "display_scan_twopio.h"
 #include "layout.h"
 #include "predef_patterns.h"
+#include "predef_patterns_table.h"
 #include "scan_config.h"
 #include "bank_store_logic.h"
 #include "protocol.h"
@@ -245,7 +246,24 @@ void Display::update() {
     ScanConfig next;
     if (scan_config_poll(next)) {
         bool same = scan_same_planes(scan_cfg_, next);
+        bool type_changed = scan_type_changed(scan_cfg_, next);
+        bool type_given   = !scan_cfg_.typed && next.typed;
         scan_cfg_ = next;
+        // The panel got its type while PE06 shows: the glyph has said what
+        // it had to. End it now (the window check below does so on this
+        // pass), so core 0 takes display commands again at once and the
+        // first frame after a label store is not lost to a glyph that is
+        // no longer true. Any other glyph runs its time.
+        if (type_given && error_display_active && error_slot_ == PREDEF_SLOT_PE06) {
+            error_until_us_ = 0;
+        }
+        // The panel lost its type (label erased, or a code without a row
+        // stored) or got another one: what it shows, and what an error glyph
+        // would restore, was sent for the old type and must not stay lit on
+        // the new scan. Done here, on the core that owns the display state,
+        // so it needs no further message and cannot be undone by a glyph
+        // that ends later.
+        if (type_changed) drop_host_content();
         if (!same && have_pattern_ && pat_.mode() != DisplayMode::Static) {
             rebuild_scan_data();
         }
@@ -307,6 +325,17 @@ void Display::update() {
     int pops = 0;
     while (queue_try_remove(&display_queue_, &latest)) {
         pops++;
+    }
+    // A panel with no known type shows no host frame. Core 0 refuses them
+    // (PE06, messenger.cpp); this is the same rule on the core that owns the
+    // display, for a frame that was on its way when the type was lost, and
+    // with the same test: only a frame that would light an LED is dropped. A
+    // dark frame (a Stop, or any frame with a range the scan does not have)
+    // and a single-LED hold pass and replace what is shown; the update bar
+    // and faces do not come through this queue.
+    if (pops > 0 && !scan_cfg_.typed && latest.mode() != DisplayMode::Static
+        && latest.any_lit() && Scan::range_valid(latest.range())) {
+        pops = 0;
     }
     // ISP progress bar and faces (isp.h): the SPI core posts a request and
     // the frame is made here, a little later, so that core's page receipt
@@ -490,6 +519,11 @@ void Display::enter_error_display(uint32_t slot) {
     saved_pattern_            = pat_;
     saved_have_pattern_       = have_pattern_;
     saved_oneshot_pending_    = oneshot_pending_;
+    // A panel with no known type keeps no content: after the glyph (PE06, or
+    // any other) it is dark. What could be on it is the face shown after a
+    // firmware update, which the refused frame has already retired, and a
+    // Stop sent while the glyph shows is not seen (messenger.cpp).
+    if (!scan_cfg_.typed) saved_have_pattern_ = false;
 
     // Load the error glyph. Fall back to slot 0 ("ERR") if the requested
     // slot is unprogrammed, and fall back to the compiled-in glyph if even
@@ -508,6 +542,7 @@ void Display::enter_error_display(uint32_t slot) {
     triggered_active_     = false;     // Triggered does not resume (exit_error_display)
     pat_scanned_          = true;      // not a queued frame
     rebuild_scan_data();
+    error_slot_           = slot;
     error_until_us_       = time_us_64() + ERROR_DISPLAY_DURATION_US;
     error_display_active  = true;      // single-writer; volatile suffices
 }
@@ -517,7 +552,8 @@ void Display::rebuild_scan_data() {
     // The counted scan (scan_logic.h) for every frame: the unit pulses come
     // from the window table of the pattern's display mode (Triggered: the
     // Triggered table, set or derived; every other mode: the standard
-    // table), the dead times, the scan mode and the pattern's range. A range
+    // table), the dead times of the panel's type, the scan mode and the
+    // pattern's range. A range
     // that does not exist, or a table whose row is over the budget, gives
     // dark units.
     uint16_t win[Bank::kNumBanks];
@@ -526,11 +562,27 @@ void Display::rebuild_scan_data() {
     } else {
         for (int k = 0; k < Bank::kNumBanks; k++) win[k] = scan_cfg_.window_ns[k];
     }
-    Scan::Units units = Scan::units_for(win, Scan::kDeadNs,
+    Scan::Units units = Scan::units_for(win, scan_cfg_.dead_ns,
                                         scan_cfg_.mode == ScanMode::BankWindows,
                                         pat_.range(), cycles_per_us);
     scan_planes_ = precompute_scan_data(pat_, units);
     twopio_precompute(scan_planes_);
+}
+
+
+void Display::drop_host_content() {
+    // Frames core 0 queued for the old type.
+    Pattern discarded;
+    while (queue_try_remove(&display_queue_, &discarded)) { /* drop */ }
+    // Whatever an error glyph would restore.
+    saved_have_pattern_ = false;
+    // While a glyph shows, pat_ is the glyph: it stays until its time is up.
+    if (error_display_active) return;
+    if (static_active_) static_end();
+    static_pending_   = false;
+    have_pattern_     = false;
+    oneshot_pending_  = false;
+    triggered_active_ = false;
 }
 
 

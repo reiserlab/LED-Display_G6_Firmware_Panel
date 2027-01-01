@@ -3,6 +3,23 @@
 # Pages, so g6-flash (CLI) and the WebUSB flasher never need a PlatformIO
 # toolchain.
 #
+# TWO RELEASE SERIES live in this repository:
+#   g6-panel-v<x.y.z>  "G6 panel firmware": one image for every panel type
+#                      (the type is stored on the panel, src/panel_types.h);
+#                      the controller sends a brightness range. This workflow
+#                      publishes this series only. 0.x releases are marked
+#                      pre-release.
+#   panel-fw-v1.x      the older series, ended at panel-fw-v1.4.0: the line
+#                      for 10-10 v1 rigs, whose controller sends a duty cycle.
+#                      Its tags and releases stay. It keeps GitHub's "Latest"
+#                      mark and the ROOT of the Pages site, which the released
+#                      web flasher and Arena Studio read, so those tools never
+#                      offer a G6-series image to a v1 rig. (A fix for that
+#                      line would be built from its own branch, where this
+#                      file still triggers on panel-fw-v*.)
+# No tool compares version numbers; the tag is text (manifest "version", the
+# 15 characters of the ISP footer).
+#
 # The catalog isn't hardcoded here or in build_release.py — it's discovered
 # from panel/platformio.ini (envs that `extends = common`; see that script's
 # discover_catalog()). The `pixi run release` build step below is the SAME
@@ -14,12 +31,13 @@
 # (Bench/diagnostic envs that extend another pico_v* env instead go to the
 # separate `diag` task, which this workflow never runs.)
 #
-# Tag a release to trigger:   git tag panel-fw-v1.0.0 && git push origin panel-fw-v1.0.0
+# Tag a release to trigger:   git tag -a g6-panel-v0.9.0 -m "G6 panel firmware 0.9.0" && git push origin g6-panel-v0.9.0
+# Release notes: panel/release-notes/<tag>.md must exist (the release fails without it).
 name: release
 
 on:
   push:
-    tags: ["panel-fw-v*"]
+    tags: ["g6-panel-v*"]
   workflow_dispatch: {}
 
 permissions:
@@ -32,6 +50,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # Before anything is built or published: a tag needs its release text.
+      - name: Release notes exist
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          test -f "panel/release-notes/${GITHUB_REF_NAME}.md" || {
+            echo "::error::panel/release-notes/${GITHUB_REF_NAME}.md is missing"; exit 1; }
 
       # pixi.toml pins both python and platformio; installing pixi and running
       # through it (instead of a separate pip install here) keeps CI on the
@@ -53,31 +78,52 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/panel-fw-v')
+    if: startsWith(github.ref, 'refs/tags/g6-panel-v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: panel/release-notes
       - uses: actions/download-artifact@v4
         with:
           name: release-dist
           path: incoming
+      - name: Release name and notes
+        id: meta
+        run: |
+          test -f "panel/release-notes/${GITHUB_REF_NAME}.md" || {
+            echo "::error::panel/release-notes/${GITHUB_REF_NAME}.md is missing"; exit 1; }
+          echo "title=G6 panel firmware ${GITHUB_REF_NAME#g6-panel-v}" >> "$GITHUB_OUTPUT"
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ steps.meta.outputs.title }}
+          body_path: panel/release-notes/${{ github.ref_name }}.md
           files: |
             incoming/g6-panel-*.uf2
             incoming/g6-panel-*.bin
             incoming/manifest.json
           fail_on_unmatched_files: true
           generate_release_notes: true
+          # 0.x is a step toward 1.0: a pre-release. "Latest" stays on
+          # panel-fw-v1.4.0 for every release of this series until the owner
+          # decides otherwise (g6-flash does not use the mark: g6_flash.py).
+          prerelease: ${{ startsWith(github.ref_name, 'g6-panel-v0.') }}
+          make_latest: "false"
 
-  # Publish the same manifest + UF2s + ISP bins to THIS repo's GitHub Pages.
-  # Release-asset downloads are not CORS-accessible, so the browser flasher
-  # can't fetch() them; this Pages site and the flasher share the
-  # reiserlab.github.io origin, so it reads firmware here with no CORS. The
-  # g6-flash CLI uses the Release instead.
+  # Publish the same manifest + UF2s + ISP bins to THIS repo's GitHub Pages,
+  # under /g6-panel/. Release-asset downloads are not CORS-accessible, so the
+  # browser flasher can't fetch() them; this Pages site and the flasher share
+  # the reiserlab.github.io origin, so it reads firmware here with no CORS.
+  # The g6-flash CLI uses the Release instead.
+  # The ROOT of the site stays the panel-fw-v1.4.0 catalog (see the top of
+  # this file): a deploy replaces the whole site, so it is copied from that
+  # release each time and checked (.github/scripts/assemble_pages.py).
+  # It runs after the GitHub Release, so the site never offers an image that
+  # has no release. If it fails, run this job again: the release stays.
   pages:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/panel-fw-v')
+    needs: [build, release]
+    if: startsWith(github.ref, 'refs/tags/g6-panel-v')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -86,24 +132,21 @@ jobs:
       group: pages
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
       - uses: actions/download-artifact@v4
         with:
           name: release-dist
           path: incoming
-      - name: Assemble Pages site (manifest.json + UF2s + bins, not build metadata)
+      - name: Fetch the legacy catalog (panel-fw-v1.4.0) for the site root
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p site
-          cp incoming/g6-panel-*.uf2 site/
-          cp incoming/g6-panel-*.bin site/
-          cp incoming/manifest.json site/
-          cat > site/index.html <<'HTML'
-          <!doctype html><meta charset="utf-8"><title>G6 Panel firmware</title>
-          <h1>G6 Panel firmware artifacts</h1>
-          <p>Machine-readable catalog: <a href="manifest.json">manifest.json</a>.
-          Served same-origin for the
-          <a href="https://reiserlab.github.io/webDisplayTools/flasher/">WebUSB panel flasher</a>;
-          the <code>g6-flash</code> CLI pulls from the GitHub Release instead.</p>
-          HTML
+          gh release download panel-fw-v1.4.0 --repo "$GITHUB_REPOSITORY" --dir legacy \
+            --pattern 'g6-panel-*.uf2' --pattern 'g6-panel-*.bin' --pattern manifest.json
+      - name: Assemble Pages site (legacy catalog at /, this release at /g6-panel/)
+        run: python3 .github/scripts/assemble_pages.py legacy incoming site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

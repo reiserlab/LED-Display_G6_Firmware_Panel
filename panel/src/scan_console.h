@@ -6,8 +6,8 @@
 //   B0 / B1    scan mode 0 (one LED type on the panel) / 1 (bank windows)
 //   W          print the window table
 //   W<t0>,<t1>,<t2>,<t3>   set the window table, ns per row at level 15,
-//              range 0 (T0 violet,
-//              T1 blue, T2 green, T3 yellow-orange), e.g. W4200,5500,12700,22500
+//              range 0, banks T0..T3 (the LED colors of a bank depend on
+//              the panel type), e.g. W4200,5500,12700,22500
 //
 // The letters are free in every panel console (bcmtest, the PR #30 color
 // commands, SPI_DIAG, PSRAM selftest). Both consoles that run on core 0 call
@@ -16,7 +16,8 @@
 
 #include <Arduino.h>
 
-// Handle one console line if it is a 'B' or 'W' command. Returns false (and
+// Handle one console line if it is a 'B', 'W' or 'Y' command ('Y<code>': run
+// a panel type's row until the next restart). Returns false (and
 // prints nothing) for any other line.
 bool scan_console_command(const String &line);
 

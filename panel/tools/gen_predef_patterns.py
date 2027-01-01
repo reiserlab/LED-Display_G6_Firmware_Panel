@@ -9,7 +9,7 @@ Composes PE/CE/ERR error glyphs from the 5x7 font in font_5x7.py and emits:
 
 V1 catalog:
   slot   0    : "ERR"          (generic fallback error glyph)
-  slot   1..99: "PE01".."PE99" (panel errors; only PE01-04 populated)
+  slot   1..99: "PE01".."PE99" (panel errors; only PE01-06 populated)
   slot 100..199: "CE00".."CE99" (controller errors; only CE00 populated)
 
 Unprogrammed slots have TOC `length = 0`; the runtime loader falls back to
@@ -104,7 +104,7 @@ def _build_catalog():
     catalog.append((SLOT_ERR, "ERR"))
 
     # V1 populated panel-error codes
-    for n in (1, 2, 3, 4, 5):
+    for n in (1, 2, 3, 4, 5, 6):
         catalog.append((SLOT_PE_BASE + (n - 1), "PE{:02d}".format(n)))
 
     # V1 populated controller-error codes

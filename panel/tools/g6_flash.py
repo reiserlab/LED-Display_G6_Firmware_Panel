@@ -16,9 +16,11 @@ path handles new and old panels — and we flash many in parallel.
 
 What it does NOT do
 -------------------
-Panels are stateless: every panel of a given hardware revision gets the IDENTICAL
-binary (no per-panel ID/address is burned in — addressing is the arena
-controller's job at runtime). So there is no provisioning step. The ONE thing the
+Every panel of a given hardware revision gets the IDENTICAL binary (no per-panel
+ID/address is burned in — addressing is the arena controller's job at runtime).
+This tool writes firmware only. A panel that runs a g6-panel-v* image also
+needs its panel type stored once (tools/set_panel_type.py, through the arena
+controller); it shows PE06 in place of frames until then. The ONE thing the
 operator must get right is the hardware revision, because the two revs need
 different binaries and the rev CANNOT be detected over USB on a blank board.
 `--rev` is therefore mandatory, and every flash is verified afterwards by reading
@@ -44,8 +46,14 @@ paths.
 
 Usage
 -----
-    # Re-flash every connected v0.3.1 panel from the latest published firmware:
-    g6_flash.py --rev v0.3.1
+    # Re-flash every connected v0.3.1 panel from the newest g6-panel-v* release:
+    g6_flash.py --rev v0.3.1 --series g6
+
+    # Panels of a 10-10 v1 rig (its controller sends a duty cycle): panel-fw-v1.4.0
+    g6_flash.py --rev v0.3.1 --series v1
+
+    # One named release:
+    g6_flash.py --rev v0.3.1 --fw-version g6-panel-v0.9.0
 
     # Flash one specific board (physical USB port) with a locally built UF2:
     g6_flash.py --rev v0.3.1 --uf2 panel/.pio/build/pico_v031/firmware.uf2 --port 3-1.4
@@ -54,7 +62,7 @@ Usage
     g6_flash.py --rev v0.3.1 --uf2 panel/.pio/build/pico_v031/firmware.uf2 --serial 5D0E63B17B147147
 
     # See what would happen without touching anything:
-    g6_flash.py --rev v0.3.1 --dry-run
+    g6_flash.py --rev v0.3.1 --series g6 --dry-run
 
 See `docs/development/g6_07-panel-programming.md` (Modular-LED-Display repo) and the
 parent README's "Flash & monitor" section.
@@ -93,6 +101,16 @@ REVS = {
 
 # Default firmware source (GitHub Releases of the panel firmware repo).
 FW_REPO = "reiserlab/LED-Display_G6_Firmware_Panel"
+# Two release series, and the two do not mix on one rig, so the tool never
+# picks one by itself: --series g6, --series v1, --fw-version or --uf2.
+#   g6: "G6 panel firmware", tags g6-panel-v<x.y.z>. One image for every
+#       panel type; the controller sends a brightness range. The newest
+#       published release of the series is taken (pre-releases count).
+#   v1: the older series, ended at panel-fw-v1.4.0: the line for 10-10 v1
+#       rigs, whose controller sends a duty cycle.
+# GitHub's "Latest" mark is not used: it stays on the older series.
+FW_SERIES_PREFIX = "g6-panel-v"
+FW_V1_LAST = "panel-fw-v1.4.0"
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "g6-flash"
 
 REENUMERATE_TIMEOUT_S = 25.0
@@ -292,6 +310,20 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def newest_series_release(releases: list[dict]) -> dict | None:
+    """The newest published release of the G6 panel firmware series, or None.
+
+    `releases` is GitHub's release list. Pre-releases count (every 0.x release
+    of the series is one); drafts do not. The newest is the one published
+    last, not the highest number: nothing here compares version numbers.
+    """
+    series = [r for r in releases
+              if str(r.get("tag_name", "")).startswith(FW_SERIES_PREFIX) and not r.get("draft")]
+    if not series:
+        return None
+    return max(series, key=lambda r: r.get("published_at") or r.get("created_at") or "")
+
+
 def resolve_uf2(rev: str, fw_version: str | None, local_uf2: str | None,
                 variant: str = "production") -> Path:
     """Return a path to the UF2 to flash for `rev`/`variant` — local or cached release.
@@ -311,8 +343,18 @@ def resolve_uf2(rev: str, fw_version: str | None, local_uf2: str | None,
         return p
 
     base = f"https://api.github.com/repos/{FW_REPO}/releases"
-    rel = _http_json(f"{base}/tags/{fw_version}" if fw_version else f"{base}/latest")
+    if fw_version:
+        rel = _http_json(f"{base}/tags/{fw_version}")
+    else:
+        rel = newest_series_release(_http_json(f"{base}?per_page=100"))
+        if rel is None:
+            sys.exit(f"g6-flash: no published release of the {FW_SERIES_PREFIX}* series yet. "
+                     "Flash a local build with --uf2, or name a release with --fw-version.")
     tag = rel["tag_name"]
+    if not fw_version:
+        print(f"g6-flash: {tag} is the newest G6 panel firmware. It needs a controller that "
+              "sends a brightness range, and each panel needs its type stored "
+              "(tools/set_panel_type.py).", flush=True)
     assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
 
     if "manifest.json" not in assets:
@@ -571,10 +613,26 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--variant", default="production", metavar="NAME",
                     help="firmware build variant to flash (default: production; "
                          "e.g. 'bcmtest' for the BCM self-test build)")
-    ap.add_argument("--uf2", metavar="PATH",
+    # One source of firmware per run: a local file never silently wins over
+    # a release that was also named, and an option given twice is a conflict
+    # (argparse alone would take the last one).
+    class Once(argparse.Action):
+        def __call__(self, parser, namespace, values, option_string=None):
+            if getattr(namespace, self.dest, None) is not None:
+                parser.error(f"{option_string} given more than once")
+            setattr(namespace, self.dest, values)
+
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument("--uf2", metavar="PATH", action=Once,
                     help="flash a local UF2 instead of a published release (for firmware devs)")
-    ap.add_argument("--fw-version", metavar="TAG",
-                    help="firmware release tag to flash (default: latest)")
+    source.add_argument("--series", choices=["g6", "v1"], action=Once,
+                    help="which firmware series to flash from the published releases: g6 = "
+                         "the newest g6-panel-v* release (one image for every panel type; "
+                         "needs a controller that sends a brightness range); v1 = "
+                         f"{FW_V1_LAST}, for 10-10 v1 rigs. There is no default: the two "
+                         "do not mix on one rig")
+    source.add_argument("--fw-version", metavar="TAG", action=Once,
+                    help="one named firmware release tag to flash")
     target = ap.add_mutually_exclusive_group()
     target.add_argument("--port", metavar="PORT",
                     help="flash only the board on this sysfs USB port (e.g. 3-1.4); "
@@ -598,6 +656,12 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if not args.list and not args.rev:
         ap.error("--rev is required unless --list is given")
+    if not args.list and not (args.uf2 or args.fw_version or args.series):
+        ap.error("say which firmware: --series g6 (G6 panel firmware, controller sends a "
+                 f"brightness range), --series v1 ({FW_V1_LAST}, 10-10 v1 rigs), "
+                 "--fw-version TAG or --uf2 PATH")
+    if args.series == "v1":
+        args.fw_version = FW_V1_LAST
 
     if not IS_MACOS and not args.dry_run and not find_picotool():
         sys.exit(picotool_missing_message())
