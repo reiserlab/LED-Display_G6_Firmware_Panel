@@ -313,8 +313,8 @@ void Message::from_pattern_gray_2(Pattern &pat, uint8_t protocol) {
         }
     }
 
-    // Add duty_cycle value (last item)
-    data_.at(total_size-1) = pat.duty_cycle();
+    // Add the range byte (last item)
+    data_.at(total_size-1) = pat.range();
     set_parity_bit();
 }
 
@@ -353,15 +353,15 @@ void Message::from_pattern_gray_16(Pattern &pat, uint8_t protocol) {
         }
     }
 
-    // Add duty_cycle value (last item)
-    data_.at(total_size-1) = pat.duty_cycle();
+    // Add the range byte (last item)
+    data_.at(total_size-1) = pat.range();
     set_parity_bit();
 }
 
 
 void Message::to_pattern_gray_2(Pattern &pat) {
     // Accept all four V1 Gray_2 cmds (0x10/0x11/0x12/0x13) — same 50 B +
-    // duty_cycle payload shape; mode is set by the caller (to_pattern()).
+    // range payload shape; mode is set by the caller (to_pattern()).
     uint8_t cmd = command_byte();
     if (cmd != CMD_ID_DISPLAY_GRAY_2 &&
         cmd != CMD_ID_DISPLAY_GRAY_2_PERSIST &&
@@ -380,14 +380,14 @@ void Message::to_pattern_gray_2(Pattern &pat) {
             pixel_num++;
         }
     }
-    // Set duty_cycle to last payload value
-    pat.set_duty_cycle(data_.at(num_bytes_-1));
+    // The range is the last payload byte
+    pat.set_range(data_.at(num_bytes_-1));
 }
 
 
 void Message::to_pattern_gray_16(Pattern &pat) {
     // Accept all four V1 Gray_16 cmds (0x30/0x31/0x32/0x33) — same 200 B +
-    // duty_cycle payload shape; mode is set by to_pattern().
+    // range payload shape; mode is set by to_pattern().
     uint8_t cmd = command_byte();
     if (cmd != CMD_ID_DISPLAY_GRAY_16 &&
         cmd != CMD_ID_DISPLAY_GRAY_16_PERSIST &&
@@ -412,6 +412,6 @@ void Message::to_pattern_gray_16(Pattern &pat) {
             pixel_num++;
         }
     }
-    // Set duty_cycle to last payload value
-    pat.set_duty_cycle(data_.at(num_bytes_-1));
+    // The range is the last payload byte
+    pat.set_range(data_.at(num_bytes_-1));
 }

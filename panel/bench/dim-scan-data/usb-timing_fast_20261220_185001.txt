@@ -1,0 +1,147 @@
+# usb_frame_change_timing.py label=fast port=/dev/cu.usbmodem1101 20261220_185001
+# > ?
+G6 panel bench console (pico_v031_bankwin; production SPI ingest):
+  B          scan mode + window table
+  B0 / B1    legacy scan / bank windows (LAB-286)
+  W          window table
+  W<t0>,<t1>,<t2>,<t3>  windows in ns at duty 255 (T0 violet, T1 blue, T2 green,
+             T3 yellow-orange); each 0..45000, sum <= 48000. Option B: W4200,5500,12700,22500
+  S          frame timing since the last S (Persistent/Oneshot frames), then reset
+  X<hex>     LONE PANEL: one whole message as on the wire, in place of SPI (no reply over USB;
+             display commands and 0x04 0x05 0x07 0x08 only)
+  G<op>,<duty>,<rate>,<ms>[,<level>]  LONE PANEL: two half-lit Gray_16 frames in turn with
+             display command <op> (hex), <rate> frames/s for <ms> ms, then the S lines; rate 0 = one frame
+  ?          this help
+Set the mode between arena runs: a command typed mid-stream can cost one frame.
+# > B
+scan mode: bank windows
+windows (ns at duty 255): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows scaled by the Triggered base)
+# === 1. normal scan 0x31, duty 255 ===
+# > G31,255,0,0
+G one frame queued
+# > S
+frames=1443  period avg/min/max us=1000/1000/1038  scan avg/min/max us=918/918/978
+scan cyc avg/min/max=137740/137651/145588  JITTER=7937cyc/52913ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=67603/67603/67603  build avg us=450  fast path=1
+Persistent start-to-start us sum=1444684  n=1444  avg=1000.474  max=1038  gaps=0
+# static op=0x31 duty=255: stats of 3.0 s
+# > S
+frames=3437  period avg/min/max us=1000/1000/1003  scan avg/min/max us=918/918/935
+scan cyc avg/min/max=137734/137646/140252  JITTER=2606cyc/17373ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0  fast path=1
+Persistent start-to-start us sum=3438471  n=3437  avg=1000.428  max=1002  gaps=0
+# > G31,255,200,3000
+GEN start op=0x31 duty=255 rate=200 ms=3000
+GEN done frames=600 late=0
+frames=2938  period avg/min/max us=1020/1000/1164  scan avg/min/max us=919/918/970
+scan cyc avg/min/max=137913/137631/145521  JITTER=7890cyc/52600ns  row timeouts=0
+frame changes=599  build cyc avg/min/max=20351/19795/31602  build avg us=135  fast path=1
+Persistent start-to-start us sum=2998201  n=2938  avg=1020.490  max=1248  gaps=0
+# > G31,255,400,3000
+GEN start op=0x31 duty=255 rate=400 ms=3000
+GEN done frames=1200 late=0
+frames=2880  period avg/min/max us=1041/1000/1160  scan avg/min/max us=920/918/961
+scan cyc avg/min/max=138107/137641/144159  JITTER=6518cyc/43453ns  row timeouts=0
+frame changes=1200  build cyc avg/min/max=20399/19639/31749  build avg us=135  fast path=1
+Persistent start-to-start us sum=3001216  n=2881  avg=1041.727  max=1234  gaps=0
+# === 2. counted scan 0x35, table 513 660 1073 753 ===
+# > X03050000010294023104f102b8
+X queued bytes=13
+# > G35,255,0,0
+G one frame queued
+# > S
+frames=2586  period avg/min/max us=1000/1000/1234  scan avg/min/max us=925/918/972
+scan cyc avg/min/max=138861/137660/145601  JITTER=7941cyc/52940ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=23888/23888/23888  build avg us=159  fast path=1
+Persistent start-to-start us sum=2588013  n=2587  avg=1000.392  max=1204  gaps=0
+# static op=0x35 duty=255: stats of 3.0 s
+# > S
+frames=3437  period avg/min/max us=1000/1000/1001  scan avg/min/max us=932/932/952
+scan cyc avg/min/max=139759/139728/141984  JITTER=2256cyc/15040ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0  fast path=1
+Persistent start-to-start us sum=3438377  n=3438  avg=1000.110  max=1001  gaps=0
+# > G35,255,200,3000
+GEN start op=0x35 duty=255 rate=200 ms=3000
+GEN done frames=600 late=0
+frames=2937  period avg/min/max us=1020/1000/1156  scan avg/min/max us=933/931/990
+scan cyc avg/min/max=140007/139588/148174  JITTER=8586cyc/57240ns  row timeouts=0
+frame changes=599  build cyc avg/min/max=18293/17617/27520  build avg us=121  fast path=1
+Persistent start-to-start us sum=2998163  n=2938  avg=1020.478  max=1212  gaps=0
+# > G35,255,400,3000
+GEN start op=0x35 duty=255 rate=400 ms=3000
+GEN done frames=1200 late=0
+frames=2880  period avg/min/max us=1041/1000/1158  scan avg/min/max us=934/931/966
+scan cyc avg/min/max=140219/139591/144708  JITTER=5117cyc/34113ns  row timeouts=0
+frame changes=1199  build cyc avg/min/max=18229/17388/21321  build avg us=121  fast path=1
+Persistent start-to-start us sum=3001198  n=2881  avg=1041.721  max=1223  gaps=0
+# === 3. counted scan 0x35, table 73 67 93 60 ===
+# > X03050000490043005d003c007c
+X queued bytes=13
+# > G35,255,0,0
+G one frame queued
+# > S
+frames=2628  period avg/min/max us=1000/1000/1223  scan avg/min/max us=288/121/959
+scan cyc avg/min/max=43261/18080/143563  JITTER=125483cyc/836553ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=21145/21145/21145  build avg us=140  fast path=1
+Persistent start-to-start us sum=2628915  n=2628  avg=1000.348  max=1134  gaps=0
+# static op=0x35 duty=255: stats of 3.0 s
+# > S
+frames=3437  period avg/min/max us=1000/1000/1001  scan avg/min/max us=121/121/126
+scan cyc avg/min/max=18123/18084/18919  JITTER=835cyc/5566ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0  fast path=1
+Persistent start-to-start us sum=3440091  n=3439  avg=1000.317  max=1002  gaps=0
+# > G35,255,200,3000
+GEN start op=0x35 duty=255 rate=200 ms=3000
+GEN done frames=600 late=0
+frames=2997  period avg/min/max us=1000/1000/1161  scan avg/min/max us=122/119/170
+scan cyc avg/min/max=18381/17922/25527  JITTER=7605cyc/50700ns  row timeouts=0
+frame changes=599  build cyc avg/min/max=19700/17515/38207  build avg us=131  fast path=1
+Persistent start-to-start us sum=2999686  n=2999  avg=1000.229  max=1161  gaps=0
+# > G35,255,400,3000
+GEN start op=0x35 duty=255 rate=400 ms=3000
+GEN done frames=1200 late=0
+frames=2999  period avg/min/max us=1000/1000/1166  scan avg/min/max us=124/119/163
+scan cyc avg/min/max=18599/17902/23979  JITTER=6077cyc/40513ns  row timeouts=0
+frame changes=1200  build cyc avg/min/max=19580/17560/37843  build avg us=130  fast path=1
+Persistent start-to-start us sum=3002190  n=3001  avg=1000.397  max=1166  gaps=0
+# --- row density: duty 53 ---
+# > G35,53,0,0
+G one frame queued
+# > S
+frames=1986  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/27/185
+scan cyc avg/min/max=7970/3991/26990  JITTER=22999cyc/153326ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=25575/25575/25575  build avg us=170  fast path=1
+Persistent start-to-start us sum=1987468  n=1987  avg=1000.236  max=1002  gaps=0
+# static op=0x35 duty=53: stats of 3.0 s
+# > S
+frames=3438  period avg/min/max us=1000/1000/1002  scan avg/min/max us=27/27/36
+scan cyc avg/min/max=4151/3990/5365  JITTER=1375cyc/9166ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0  fast path=1
+Persistent start-to-start us sum=3439712  n=3439  avg=1000.207  max=1002  gaps=0
+# > G35,53,400,3000
+GEN start op=0x35 duty=53 rate=400 ms=3000
+GEN done frames=1200 late=0
+frames=2999  period avg/min/max us=1000/1000/1168  scan avg/min/max us=29/26/52
+scan cyc avg/min/max=4448/3967/7583  JITTER=3616cyc/24106ns  row timeouts=0
+frame changes=1199  build cyc avg/min/max=19838/17649/41326  build avg us=132  fast path=1
+Persistent start-to-start us sum=3001092  n=3000  avg=1000.364  max=1168  gaps=0
+# === 4. One-shot 0x34 and 0x30 at 400 /s ===
+# > G34,255,400,3000
+GEN start op=0x34 duty=255 rate=400 ms=3000
+GEN done frames=1200 late=0
+frames=1202  period avg/min/max us=1000/1000/1003  scan avg/min/max us=120/33/127
+scan cyc avg/min/max=18067/4325/18956  JITTER=14631cyc/97540ns  row timeouts=0
+frame changes=1200  build cyc avg/min/max=19978/18920/40112  build avg us=133  fast path=1
+Persistent start-to-start us sum=3004  n=3  avg=1001.333  max=1003  gaps=0
+# > G30,255,400,3000
+GEN start op=0x30 duty=255 rate=400 ms=3000
+GEN done frames=1200 late=0
+frames=1199  period avg/min/max us=1000/1000/1000  scan avg/min/max us=921/919/930
+scan cyc avg/min/max=138210/137841/139488  JITTER=1647cyc/10980ns  row timeouts=0
+frame changes=1200  build cyc avg/min/max=21121/20188/38939  build avg us=140  fast path=1
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# === 5. dark ===
+# > G31,0,0,0
+G one frame queued
+# log: /Users/reiserm/Documents/GitHub/LED-Display_G6_Firmware_Panel/.claude/worktrees/panel-dim-linear/panel/bench/dim-scan-data/usb-timing_fast_20261220_185001.txt

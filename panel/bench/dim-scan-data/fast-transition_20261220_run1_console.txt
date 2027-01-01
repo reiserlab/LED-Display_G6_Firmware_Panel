@@ -1,0 +1,18 @@
+-> bench-10-10-v2/logs/fast-transition_20261220_run1.csv
+Persistent       normal from all-off                  VIS     0.8714  gain 32 x 356 ms, 15.1 % FS
+Persistent       dim from all-off                     VIS    0.02306  gain 32 x 2847 ms, 3.2 % FS
+Persistent       T1 dim then normal, read on normal   VIS     0.8687  x0.997 of that frame from all-off  gain 32 x 712 ms, 30.2 % FS
+Persistent       T2 normal then dim, read on dim      VIS    0.02298  x0.997 of that frame from all-off  gain 32 x 2847 ms, 3.2 % FS
+One-shot 200 Hz  normal from all-off                  VIS     0.1738  gain 32 x 2847 ms, 24.2 % FS
+One-shot 200 Hz  dim from all-off                     VIS   0.004607  gain 128 x 2847 ms, 2.6 % FS
+One-shot 200 Hz  T1 dim then normal, read on normal   VIS      0.174  x1.001 of that frame from all-off  gain 32 x 2847 ms, 24.2 % FS
+One-shot 200 Hz  T2 normal then dim, read on dim      VIS   0.004614  x1.002 of that frame from all-off  gain 128 x 2847 ms, 2.6 % FS
+T1/T2 counters, all panels: unchanged
+T3 normal:dim 1:0  1808 frames in 9.0 s  VIS 0.023651  raw 8624 dark 6
+T3 normal:dim 0:1  1809 frames in 9.0 s  VIS 0.00048484  raw 235 dark 59
+T3 normal:dim 1:1  1808 frames in 9.0 s  VIS 0.012155  x1.007 of the share-weighted mean  raw 4435 dark 6
+T3 normal:dim 2:1  1808 frames in 9.0 s  VIS 0.016008  x1.005 of the share-weighted mean  raw 5839 dark 6
+T3 normal:dim 1:2  1808 frames in 9.0 s  VIS 0.0083137  x1.013 of the share-weighted mean  raw 3035 dark 6
+T3 normal:dim 1:0 (repeat)  1808 frames in 9.0 s  VIS 0.023679  x1.001 of the first  raw 8634 dark 6
+T3 counters, all panels: unchanged
+display stopped; no table was set

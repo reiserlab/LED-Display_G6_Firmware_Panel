@@ -1,0 +1,2573 @@
+# usb_floor2_check.py label=soak2 port=/dev/cu.usbmodem1101 20261221_073021
+# > ?
+G6 panel bench console (pico_v031_bankwin; production SPI ingest):
+  B          scan mode + window table
+  B0 / B1    one LED type / bank windows (LAB-286)
+  W          window table
+  W<t0>,<t1>,<t2>,<t3>  windows in ns at level 15, range 0 (T0 violet, T1 blue, T2 green,
+             T3 yellow-orange); each 0..45000, sum <= 48000. Option B: W4200,5500,12700,22500
+  S          frame timing since the last S (Persistent/Oneshot frames), then reset
+  X<hex>     LONE PANEL: one whole message as on the wire, in place of SPI (no reply over USB;
+             display commands and 0x04 0x05 0x07 0x08 only)
+  G<op>,<range>,<rate>,<ms>[,<level>]  LONE PANEL: two half-lit Gray_16 frames in turn with
+             display command <op> (hex), <rate> frames/s for <ms> ms, then the S lines; rate 0 = one frame
+  ?          this help
+Set the mode between arena runs: a command typed mid-stream can cost one frame.
+# > S
+frames=3066  period avg/min/max us=1000/1000/1049  scan avg/min/max us=937/937/966
+scan cyc avg/min/max=140582/140513/144945  JITTER=4432cyc/29546ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=3067304  n=3067  avg=1000.099  max=1049  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# === SOAK: 150 trials, seed 7 ===
+# > W500,500,500,500
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,2,0,0,8
+G one frame queued
+# > S
+frames=4074  period avg/min/max us=1000/1000/1221  scan avg/min/max us=427/69/957
+scan cyc avg/min/max=64117/10330/143506  JITTER=133176cyc/887840ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=22646/22646/22646  build avg us=150
+Persistent start-to-start us sum=4074745  n=4074  avg=1000.183  max=1221  gaps=0
+# > S
+frames=1286  period avg/min/max us=1000/1000/1001  scan avg/min/max us=69/69/77
+scan cyc avg/min/max=10409/10331/11604  JITTER=1273cyc/8486ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1287207  n=1287  avg=1000.161  max=1001  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,0,0,8
+G one frame queued
+# > S
+frames=2776  period avg/min/max us=1000/1000/1107  scan avg/min/max us=55/53/86
+scan cyc avg/min/max=8328/7913/12735  JITTER=4822cyc/32146ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30321/30321/30321  build avg us=202
+Persistent start-to-start us sum=2777716  n=2777  avg=1000.258  max=1107  gaps=0
+# > S
+frames=2311  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/68
+scan cyc avg/min/max=7972/7912/10211  JITTER=2299cyc/15326ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2312529  n=2312  avg=1000.229  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,0,400,883,15
+GEN start op=0x30 range=0 rate=400 ms=883
+GEN done frames=353 late=0
+frames=354  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/60/87
+scan cyc avg/min/max=9850/8888/13003  JITTER=4115cyc/27433ns  row timeouts=0
+frame changes=353  build cyc avg/min/max=24209/22772/28971  build avg us=161
+Persistent start-to-start us sum=1000  n=1  avg=1000.000  max=1000  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,8
+G one frame queued
+# > S
+frames=1166  period avg/min/max us=1000/1000/1001  scan avg/min/max us=97/97/114
+scan cyc avg/min/max=14655/14601/17069  JITTER=2468cyc/16453ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30486/30486/30486  build avg us=203
+Persistent start-to-start us sum=1166178  n=1166  avg=1000.153  max=1001  gaps=0
+# > S
+frames=2200  period avg/min/max us=1000/1000/1002  scan avg/min/max us=97/97/105
+scan cyc avg/min/max=14649/14599/15808  JITTER=1209cyc/8060ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2201352  n=2201  avg=1000.160  max=1002  gaps=0
+# > G31,3,0,0,1
+G one frame queued
+# > S
+frames=1577  period avg/min/max us=1000/1000/1138  scan avg/min/max us=160/97/221
+scan cyc avg/min/max=24104/14597/33075  JITTER=18478cyc/123186ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29198/29198/29198  build avg us=194
+Persistent start-to-start us sum=1578658  n=1578  avg=1000.417  max=1138  gaps=0
+# > S
+frames=1898  period avg/min/max us=1000/1000/1002  scan avg/min/max us=183/183/190
+scan cyc avg/min/max=27442/27390/28450  JITTER=1060cyc/7066ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1899835  n=1899  avg=1000.440  max=1002  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,0,0,0,15
+G one frame queued
+# > S
+frames=2776  period avg/min/max us=1000/1000/1036  scan avg/min/max us=99/71/187
+scan cyc avg/min/max=14960/10636/28098  JITTER=17462cyc/116413ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29785/29785/29785  build avg us=198
+Persistent start-to-start us sum=2777603  n=2777  avg=1000.217  max=1036  gaps=0
+# > S
+frames=1929  period avg/min/max us=1000/1000/1001  scan avg/min/max us=101/101/109
+scan cyc avg/min/max=15131/15062/16353  JITTER=1291cyc/8606ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1930257  n=1930  avg=1000.133  max=1001  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,4,0,0,8
+G one frame queued
+# > S
+frames=2826  period avg/min/max us=1000/1000/1002  scan avg/min/max us=204/85/380
+scan cyc avg/min/max=30669/12762/56864  JITTER=44102cyc/294013ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30116/30116/30116  build avg us=200
+Persistent start-to-start us sum=2827463  n=2827  avg=1000.164  max=1002  gaps=0
+# > S
+frames=1869  period avg/min/max us=1000/1000/1001  scan avg/min/max us=85/85/108
+scan cyc avg/min/max=12841/12765/16176  JITTER=3411cyc/22740ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1870284  n=1870  avg=1000.152  max=1001  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,1
+G one frame queued
+# > S
+frames=2775  period avg/min/max us=1000/1000/1165  scan avg/min/max us=62/58/94
+scan cyc avg/min/max=9364/8718/14170  JITTER=5452cyc/36346ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29882/29882/29882  build avg us=199
+Persistent start-to-start us sum=2777187  n=2776  avg=1000.428  max=1165  gaps=0
+# > S
+frames=1346  period avg/min/max us=1000/1000/1002  scan avg/min/max us=58/58/77
+scan cyc avg/min/max=8772/8717/11506  JITTER=2789cyc/18593ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1347520  n=1347  avg=1000.386  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,15
+G one frame queued
+# > S
+frames=2816  period avg/min/max us=1000/1000/1133  scan avg/min/max us=54/53/86
+scan cyc avg/min/max=8102/7912/12882  JITTER=4970cyc/33133ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30421/30421/30421  build avg us=202
+Persistent start-to-start us sum=2817863  n=2817  avg=1000.306  max=1133  gaps=0
+# > S
+frames=1879  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/64
+scan cyc avg/min/max=7971/7913/9557  JITTER=1644cyc/10960ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1880430  n=1880  avg=1000.229  max=1002  gaps=0
+# > G30,6,400,1358,1
+GEN start op=0x30 range=6 rate=400 ms=1358
+GEN done frames=543 late=0
+frames=543  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/60/84
+scan cyc avg/min/max=9826/9028/12557  JITTER=3529cyc/23526ns  row timeouts=0
+frame changes=543  build cyc avg/min/max=24257/22829/30194  build avg us=161
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,8
+G one frame queued
+# > S
+frames=1115  period avg/min/max us=1000/1000/1002  scan avg/min/max us=63/63/78
+scan cyc avg/min/max=9470/9404/11787  JITTER=2383cyc/15886ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30321/30321/30321  build avg us=202
+Persistent start-to-start us sum=1115518  n=1115  avg=1000.465  max=1002  gaps=0
+# > S
+frames=2219  period avg/min/max us=1000/1000/1003  scan avg/min/max us=63/63/72
+scan cyc avg/min/max=9469/9399/10760  JITTER=1361cyc/9073ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2220986  n=2220  avg=1000.444  max=1003  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,400,1850,1
+GEN start op=0x31 range=1 rate=400 ms=1850
+GEN done frames=740 late=0
+frames=1850  period avg/min/max us=1000/1000/1187  scan avg/min/max us=60/52/109
+scan cyc avg/min/max=9120/7801/16380  JITTER=8579cyc/57193ns  row timeouts=0
+frame changes=740  build cyc avg/min/max=23911/20824/28931  build avg us=159
+Persistent start-to-start us sum=1851723  n=1851  avg=1000.391  max=1187  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,4,0,0,1
+G one frame queued
+# > S
+frames=2912  period avg/min/max us=1000/1000/1003  scan avg/min/max us=128/53/250
+scan cyc avg/min/max=19330/7915/37578  JITTER=29663cyc/197753ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29293/29293/29293  build avg us=195
+Persistent start-to-start us sum=2913577  n=2913  avg=1000.198  max=1003  gaps=0
+# > S
+frames=1366  period avg/min/max us=1000/1000/1003  scan avg/min/max us=73/73/83
+scan cyc avg/min/max=11087/10964/12449  JITTER=1485cyc/9900ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1367301  n=1367  avg=1000.220  max=1003  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,2,0,0,8
+G one frame queued
+# > S
+frames=2776  period avg/min/max us=1000/1000/1003  scan avg/min/max us=72/69/121
+scan cyc avg/min/max=10864/10332/17336  JITTER=7004cyc/46693ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29099/29099/29099  build avg us=193
+Persistent start-to-start us sum=2777646  n=2777  avg=1000.233  max=1003  gaps=0
+# > S
+frames=2330  period avg/min/max us=1000/1000/1002  scan avg/min/max us=75/74/92
+scan cyc avg/min/max=11266/11179/13762  JITTER=2583cyc/17220ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2331406  n=2331  avg=1000.174  max=1002  gaps=0
+# > G31,0,0,0,1
+G one frame queued
+# > S
+frames=1558  period avg/min/max us=1000/1000/1094  scan avg/min/max us=94/74/118
+scan cyc avg/min/max=14136/11179/17633  JITTER=6454cyc/43026ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=31907/31907/31907  build avg us=212
+Persistent start-to-start us sum=1559343  n=1559  avg=1000.220  max=1094  gaps=0
+# > S
+frames=2180  period avg/min/max us=1000/1000/1003  scan avg/min/max us=101/101/111
+scan cyc avg/min/max=15130/15073/16331  JITTER=1258cyc/8386ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2181325  n=2181  avg=1000.149  max=1003  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,400,1495,1
+GEN start op=0x31 range=5 rate=400 ms=1495
+GEN done frames=598 late=0
+frames=1495  period avg/min/max us=1000/1000/1194  scan avg/min/max us=75/66/126
+scan cyc avg/min/max=11277/9943/18881  JITTER=8938cyc/59586ns  row timeouts=0
+frame changes=598  build cyc avg/min/max=24016/20795/29142  build avg us=160
+Persistent start-to-start us sum=1496623  n=1496  avg=1000.416  max=1194  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,400,1636,15
+GEN start op=0x31 range=1 rate=400 ms=1636
+GEN done frames=654 late=0
+frames=1635  period avg/min/max us=1000/1000/1187  scan avg/min/max us=219/210/253
+scan cyc avg/min/max=32887/31511/37941  JITTER=6430cyc/42866ns  row timeouts=0
+frame changes=654  build cyc avg/min/max=22437/19850/28284  build avg us=149
+Persistent start-to-start us sum=1636800  n=1636  avg=1000.489  max=1187  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,0,400,1141,1
+GEN start op=0x31 range=0 rate=400 ms=1141
+GEN done frames=456 late=0
+frames=1043  period avg/min/max us=1092/1000/1241  scan avg/min/max us=1001/565/1025
+scan cyc avg/min/max=150119/84784/153808  JITTER=69024cyc/460160ns  row timeouts=0
+frame changes=456  build cyc avg/min/max=22201/20569/26228  build avg us=148
+Persistent start-to-start us sum=1141473  n=1045  avg=1092.319  max=1241  gaps=0
+# > W800,800,800,800
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,0,0,8
+G one frame queued
+# > S
+frames=2837  period avg/min/max us=1000/1000/1261  scan avg/min/max us=240/53/1002
+scan cyc avg/min/max=36053/7913/150192  JITTER=142279cyc/948526ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=20977/20977/20977  build avg us=139
+Persistent start-to-start us sum=2838053  n=2837  avg=1000.371  max=1261  gaps=0
+# > S
+frames=2351  period avg/min/max us=1000/1000/1001  scan avg/min/max us=53/53/64
+scan cyc avg/min/max=7969/7917/9659  JITTER=1742cyc/11613ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2352580  n=2352  avg=1000.247  max=1001  gaps=0
+# > W500,500,500,500
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,2,0,0,1
+G one frame queued
+# > S
+frames=2766  period avg/min/max us=1000/1000/1003  scan avg/min/max us=59/53/115
+scan cyc avg/min/max=8953/7908/17197  JITTER=9289cyc/61926ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29549/29549/29549  build avg us=196
+Persistent start-to-start us sum=2767555  n=2767  avg=1000.201  max=1003  gaps=0
+# > S
+frames=1798  period avg/min/max us=1000/1000/1002  scan avg/min/max us=69/69/78
+scan cyc avg/min/max=10410/10334/11721  JITTER=1387cyc/9246ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1799261  n=1799  avg=1000.145  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,4,0,0,15
+G one frame queued
+# > S
+frames=2797  period avg/min/max us=1000/1000/1002  scan avg/min/max us=55/53/119
+scan cyc avg/min/max=8335/7918/17793  JITTER=9875cyc/65833ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=36054/36054/36054  build avg us=240
+Persistent start-to-start us sum=2798637  n=2798  avg=1000.228  max=1002  gaps=0
+# > S
+frames=1688  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/67
+scan cyc avg/min/max=7969/7915/10080  JITTER=2165cyc/14433ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1689439  n=1689  avg=1000.260  max=1002  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,1,400,1459,15
+GEN start op=0x30 range=1 rate=400 ms=1459
+GEN done frames=583 late=0
+frames=584  period avg/min/max us=1000/1000/1001  scan avg/min/max us=223/78/235
+scan cyc avg/min/max=33502/11755/35160  JITTER=23405cyc/156033ns  row timeouts=0
+frame changes=583  build cyc avg/min/max=23691/22054/28000  build avg us=157
+Persistent start-to-start us sum=1001  n=1  avg=1001.000  max=1001  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,400,1983,1
+GEN start op=0x31 range=6 rate=400 ms=1983
+GEN done frames=793 late=0
+frames=1982  period avg/min/max us=1000/1000/1200  scan avg/min/max us=81/72/130
+scan cyc avg/min/max=12191/10794/19362  JITTER=8568cyc/57120ns  row timeouts=0
+frame changes=793  build cyc avg/min/max=23949/20858/28989  build avg us=159
+Persistent start-to-start us sum=1982999  n=1982  avg=1000.504  max=1200  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,3,0,0,15
+G one frame queued
+# > S
+frames=2932  period avg/min/max us=1000/1000/1241  scan avg/min/max us=70/69/125
+scan cyc avg/min/max=10633/10326/18711  JITTER=8385cyc/55900ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29087/29087/29087  build avg us=193
+Persistent start-to-start us sum=2933911  n=2933  avg=1000.311  max=1241  gaps=0
+# > S
+frames=1457  period avg/min/max us=1000/1000/1001  scan avg/min/max us=71/71/80
+scan cyc avg/min/max=10683/10639/12060  JITTER=1421cyc/9473ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1458297  n=1458  avg=1000.204  max=1001  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,0,0,15
+G one frame queued
+# > S
+frames=2746  period avg/min/max us=1000/1000/1212  scan avg/min/max us=55/53/78
+scan cyc avg/min/max=8390/7915/11702  JITTER=3787cyc/25246ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28861/28861/28861  build avg us=192
+Persistent start-to-start us sum=2747846  n=2747  avg=1000.308  max=1212  gaps=0
+# > S
+frames=1849  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/68
+scan cyc avg/min/max=7970/7922/10181  JITTER=2259cyc/15060ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1850396  n=1850  avg=1000.214  max=1002  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,4,0,0,8
+G one frame queued
+# > S
+frames=2766  period avg/min/max us=1000/1000/1022  scan avg/min/max us=66/53/100
+scan cyc avg/min/max=9919/7916/14959  JITTER=7043cyc/46953ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=36892/36892/36892  build avg us=245
+Persistent start-to-start us sum=2767589  n=2767  avg=1000.213  max=1022  gaps=0
+# > S
+frames=1387  period avg/min/max us=1000/1000/1001  scan avg/min/max us=85/85/100
+scan cyc avg/min/max=12840/12764/14999  JITTER=2235cyc/14900ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1388195  n=1388  avg=1000.141  max=1002  gaps=0
+# > W200,0,0,0
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,200,1628,1
+GEN start op=0x31 range=5 rate=200 ms=1628
+GEN done frames=325 late=0
+frames=1622  period avg/min/max us=1000/1000/1003  scan avg/min/max us=56/52/87
+scan cyc avg/min/max=8432/7801/12509  JITTER=4708cyc/31386ns  row timeouts=0
+frame changes=325  build cyc avg/min/max=23632/22232/28271  build avg us=157
+Persistent start-to-start us sum=1623472  n=1623  avg=1000.291  max=1003  gaps=0
+# > G31,7,0,0,1
+G one frame queued
+# > S
+frames=1628  period avg/min/max us=1000/1000/1003  scan avg/min/max us=53/53/89
+scan cyc avg/min/max=7975/7914/13163  JITTER=5249cyc/34993ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=27796/27796/27796  build avg us=185
+Persistent start-to-start us sum=1629399  n=1629  avg=1000.245  max=1003  gaps=0
+# > S
+frames=1768  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/71
+scan cyc avg/min/max=7970/7913/10629  JITTER=2716cyc/18106ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1769423  n=1769  avg=1000.239  max=1002  gaps=0
+# > G30,6,400,924,8
+GEN start op=0x30 range=6 rate=400 ms=924
+GEN done frames=369 late=0
+frames=370  period avg/min/max us=1000/1000/1001  scan avg/min/max us=65/60/84
+scan cyc avg/min/max=9848/8984/12548  JITTER=3564cyc/23760ns  row timeouts=0
+frame changes=369  build cyc avg/min/max=23597/22107/28704  build avg us=157
+Persistent start-to-start us sum=1001  n=1  avg=1001.000  max=1001  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,0,0,0,15
+G one frame queued
+# > S
+frames=1115  period avg/min/max us=1000/1000/1003  scan avg/min/max us=101/101/119
+scan cyc avg/min/max=15130/15038/17804  JITTER=2766cyc/18440ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29300/29300/29300  build avg us=195
+Persistent start-to-start us sum=1115154  n=1115  avg=1000.138  max=1003  gaps=0
+# > S
+frames=2431  period avg/min/max us=1000/1000/1002  scan avg/min/max us=101/101/110
+scan cyc avg/min/max=15130/15066/16462  JITTER=1396cyc/9306ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2432328  n=2432  avg=1000.135  max=1002  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,2,200,922,15
+GEN start op=0x31 range=2 rate=200 ms=922
+GEN done frames=184 late=0
+frames=918  period avg/min/max us=1000/1000/1189  scan avg/min/max us=137/130/414
+scan cyc avg/min/max=20546/19538/62066  JITTER=42528cyc/283520ns  row timeouts=0
+frame changes=184  build cyc avg/min/max=22313/19815/26635  build avg us=148
+Persistent start-to-start us sum=919510  n=919  avg=1000.555  max=1189  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,200,884,15
+GEN start op=0x31 range=5 rate=200 ms=884
+GEN done frames=176 late=0
+frames=878  period avg/min/max us=1000/1000/1154  scan avg/min/max us=77/74/104
+scan cyc avg/min/max=11669/11137/15567  JITTER=4430cyc/29533ns  row timeouts=0
+frame changes=176  build cyc avg/min/max=24424/23216/28660  build avg us=162
+Persistent start-to-start us sum=879474  n=879  avg=1000.539  max=1154  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,7,0,0,8
+G one frame queued
+# > S
+frames=2881  period avg/min/max us=1000/1000/1133  scan avg/min/max us=57/53/105
+scan cyc avg/min/max=8567/7919/15673  JITTER=7754cyc/51693ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29116/29116/29116  build avg us=194
+Persistent start-to-start us sum=2882755  n=2882  avg=1000.262  max=1133  gaps=0
+# > S
+frames=1979  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/68
+scan cyc avg/min/max=7969/7913/10146  JITTER=2233cyc/14886ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1980448  n=1980  avg=1000.226  max=1002  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,7,200,938,8
+GEN start op=0x30 range=7 rate=200 ms=938
+GEN done frames=187 late=0
+frames=188  period avg/min/max us=1000/1000/1001  scan avg/min/max us=66/58/110
+scan cyc avg/min/max=9907/8674/16513  JITTER=7839cyc/52260ns  row timeouts=0
+frame changes=187  build cyc avg/min/max=22991/20646/26135  build avg us=153
+Persistent start-to-start us sum=1001  n=1  avg=1001.000  max=1001  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,6,400,903,8
+GEN start op=0x30 range=6 rate=400 ms=903
+GEN done frames=361 late=0
+frames=361  period avg/min/max us=1000/1000/1000  scan avg/min/max us=69/63/88
+scan cyc avg/min/max=10408/9377/13201  JITTER=3824cyc/25493ns  row timeouts=0
+frame changes=361  build cyc avg/min/max=23622/22235/28351  build avg us=157
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,400,1794,1
+GEN start op=0x31 range=5 rate=400 ms=1794
+GEN done frames=717 late=0
+frames=1792  period avg/min/max us=1000/1000/1188  scan avg/min/max us=105/96/157
+scan cyc avg/min/max=15840/14398/23471  JITTER=9073cyc/60486ns  row timeouts=0
+frame changes=717  build cyc avg/min/max=23855/21040/29021  build avg us=159
+Persistent start-to-start us sum=1792938  n=1792  avg=1000.523  max=1188  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,15
+G one frame queued
+# > S
+frames=2972  period avg/min/max us=1000/1000/1088  scan avg/min/max us=79/74/105
+scan cyc avg/min/max=11904/11174/15703  JITTER=4529cyc/30193ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30758/30758/30758  build avg us=205
+Persistent start-to-start us sum=2973602  n=2973  avg=1000.203  max=1088  gaps=0
+# > S
+frames=2350  period avg/min/max us=1000/1000/1002  scan avg/min/max us=75/74/84
+scan cyc avg/min/max=11265/11177/12582  JITTER=1405cyc/9366ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2351422  n=2351  avg=1000.180  max=1002  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,15
+G one frame queued
+# > S
+frames=2765  period avg/min/max us=1000/1000/1034  scan avg/min/max us=56/53/86
+scan cyc avg/min/max=8467/7914/12418  JITTER=4504cyc/30026ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2766677  n=2766  avg=1000.245  max=1034  gaps=0
+# > S
+frames=2159  period avg/min/max us=1000/1000/1001  scan avg/min/max us=53/53/64
+scan cyc avg/min/max=7969/7910/9537  JITTER=1627cyc/10846ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2160495  n=2160  avg=1000.229  max=1001  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,400,1889,15
+GEN start op=0x31 range=255 rate=400 ms=1889
+GEN done frames=755 late=0
+frames=1887  period avg/min/max us=1000/1000/1212  scan avg/min/max us=60/52/111
+scan cyc avg/min/max=9076/7801/16698  JITTER=8897cyc/59313ns  row timeouts=0
+frame changes=755  build cyc avg/min/max=22587/19145/26371  build avg us=150
+Persistent start-to-start us sum=1888908  n=1888  avg=1000.481  max=1212  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,3,200,1535,1
+GEN start op=0x31 range=3 rate=200 ms=1535
+GEN done frames=307 late=0
+frames=1533  period avg/min/max us=1000/1000/1196  scan avg/min/max us=71/66/126
+scan cyc avg/min/max=10696/9938/18625  JITTER=8687cyc/57913ns  row timeouts=0
+frame changes=307  build cyc avg/min/max=23985/20905/28679  build avg us=159
+Persistent start-to-start us sum=1534644  n=1534  avg=1000.420  max=1196  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,3,0,0,8
+G one frame queued
+# > S
+frames=2917  period avg/min/max us=1000/1000/1002  scan avg/min/max us=55/53/80
+scan cyc avg/min/max=8361/7921/11985  JITTER=4064cyc/27093ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28004/28004/28004  build avg us=186
+Persistent start-to-start us sum=2918623  n=2918  avg=1000.214  max=1002  gaps=0
+# > S
+frames=1457  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/63
+scan cyc avg/min/max=7971/7913/9505  JITTER=1592cyc/10613ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1458334  n=1458  avg=1000.229  max=1002  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,1
+G one frame queued
+# > S
+frames=2776  period avg/min/max us=1000/1000/1002  scan avg/min/max us=75/53/129
+scan cyc avg/min/max=11256/7922/19368  JITTER=11446cyc/76306ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28532/28532/28532  build avg us=190
+Persistent start-to-start us sum=2777956  n=2777  avg=1000.344  max=1002  gaps=0
+# > S
+frames=2401  period avg/min/max us=1000/1000/1003  scan avg/min/max us=63/63/73
+scan cyc avg/min/max=9470/9392/10897  JITTER=1505cyc/10033ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2403079  n=2402  avg=1000.449  max=1003  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=2805  period avg/min/max us=1000/1000/1049  scan avg/min/max us=59/58/76
+scan cyc avg/min/max=8875/8717/11315  JITTER=2598cyc/17320ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=36236/36236/36236  build avg us=241
+Persistent start-to-start us sum=2808229  n=2807  avg=1000.438  max=1049  gaps=0
+# > S
+frames=2049  period avg/min/max us=1000/1000/1002  scan avg/min/max us=58/58/70
+scan cyc avg/min/max=8771/8716/10504  JITTER=1788cyc/11920ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2050824  n=2050  avg=1000.402  max=1002  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,400,896,1
+GEN start op=0x31 range=6 rate=400 ms=896
+GEN done frames=358 late=0
+frames=896  period avg/min/max us=1000/1000/1199  scan avg/min/max us=75/66/128
+scan cyc avg/min/max=11346/9938/19214  JITTER=9276cyc/61840ns  row timeouts=0
+frame changes=358  build cyc avg/min/max=23953/21005/28560  build avg us=159
+Persistent start-to-start us sum=897460  n=897  avg=1000.513  max=1199  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,3,0,0,8
+G one frame queued
+# > S
+frames=2911  period avg/min/max us=1000/1000/1002  scan avg/min/max us=118/67/194
+scan cyc avg/min/max=17805/10046/29047  JITTER=19001cyc/126673ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=36579/36579/36579  build avg us=243
+Persistent start-to-start us sum=2912775  n=2912  avg=1000.266  max=1002  gaps=0
+# > S
+frames=1668  period avg/min/max us=1000/1000/1002  scan avg/min/max us=183/183/202
+scan cyc avg/min/max=27446/27390/30362  JITTER=2972cyc/19813ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1668718  n=1668  avg=1000.430  max=1002  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,7,0,0,1
+G one frame queued
+# > S
+frames=2856  period avg/min/max us=1000/1000/1183  scan avg/min/max us=91/53/189
+scan cyc avg/min/max=13636/7909/28186  JITTER=20277cyc/135180ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=27450/27450/27450  build avg us=183
+Persistent start-to-start us sum=2857957  n=2857  avg=1000.335  max=1183  gaps=0
+# > S
+frames=1798  period avg/min/max us=1000/1000/1001  scan avg/min/max us=53/53/65
+scan cyc avg/min/max=7970/7916/9747  JITTER=1831cyc/12206ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1799443  n=1799  avg=1000.246  max=1001  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,0,0,15
+G one frame queued
+# > S
+frames=2766  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/108
+scan cyc avg/min/max=7976/7914/15997  JITTER=8083cyc/53886ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=34477/34477/34477  build avg us=229
+Persistent start-to-start us sum=2767649  n=2767  avg=1000.235  max=1002  gaps=0
+# > S
+frames=2310  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/64
+scan cyc avg/min/max=7969/7918/9586  JITTER=1668cyc/11120ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2311556  n=2311  avg=1000.241  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,6,400,904,15
+GEN start op=0x30 range=6 rate=400 ms=904
+GEN done frames=361 late=0
+frames=361  period avg/min/max us=1000/1000/1000  scan avg/min/max us=66/60/83
+scan cyc avg/min/max=9864/9050/12335  JITTER=3285cyc/21900ns  row timeouts=0
+frame changes=361  build cyc avg/min/max=24215/22394/30488  build avg us=161
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=1156  period avg/min/max us=1000/1000/1001  scan avg/min/max us=69/69/87
+scan cyc avg/min/max=10427/10317/13101  JITTER=2784cyc/18560ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29794/29794/29794  build avg us=198
+Persistent start-to-start us sum=1156298  n=1156  avg=1000.258  max=1001  gaps=0
+# > S
+frames=2129  period avg/min/max us=1000/1000/1003  scan avg/min/max us=69/69/84
+scan cyc avg/min/max=10417/10328/12555  JITTER=2227cyc/14846ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2131582  n=2131  avg=1000.273  max=1003  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,2,0,0,15
+G one frame queued
+# > S
+frames=2866  period avg/min/max us=1000/1000/1126  scan avg/min/max us=97/69/150
+scan cyc avg/min/max=14672/10332/22489  JITTER=12157cyc/81046ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=36471/36471/36471  build avg us=243
+Persistent start-to-start us sum=2867709  n=2867  avg=1000.247  max=1126  gaps=0
+# > S
+frames=1929  period avg/min/max us=1000/1000/1002  scan avg/min/max us=135/135/143
+scan cyc avg/min/max=20354/20248/21447  JITTER=1199cyc/7993ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1930436  n=1930  avg=1000.226  max=1002  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,255,400,987,15
+GEN start op=0x30 range=255 rate=400 ms=987
+GEN done frames=394 late=0
+frames=395  period avg/min/max us=1000/1000/1001  scan avg/min/max us=65/61/162
+scan cyc avg/min/max=9851/9112/24331  JITTER=15219cyc/101460ns  row timeouts=0
+frame changes=394  build cyc avg/min/max=22929/21581/27088  build avg us=152
+Persistent start-to-start us sum=1001  n=1  avg=1001.000  max=1001  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,2,0,0,15
+G one frame queued
+# > S
+frames=1115  period avg/min/max us=1000/1000/1001  scan avg/min/max us=53/53/104
+scan cyc avg/min/max=7973/7921/15530  JITTER=7609cyc/50726ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28896/28896/28896  build avg us=192
+Persistent start-to-start us sum=1116266  n=1116  avg=1000.238  max=1002  gaps=0
+# > S
+frames=2170  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/63
+scan cyc avg/min/max=7970/7913/9502  JITTER=1589cyc/10593ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2171494  n=2171  avg=1000.228  max=1002  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,1
+G one frame queued
+# > S
+frames=2786  period avg/min/max us=1000/1000/1003  scan avg/min/max us=181/53/343
+scan cyc avg/min/max=27278/7920/51423  JITTER=43503cyc/290020ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=23359/23359/23359  build avg us=155
+Persistent start-to-start us sum=2787669  n=2787  avg=1000.240  max=1003  gaps=0
+# > S
+frames=1768  period avg/min/max us=1000/1000/1002  scan avg/min/max us=97/97/106
+scan cyc avg/min/max=14651/14600/15895  JITTER=1295cyc/8633ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1769308  n=1769  avg=1000.174  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,3,200,1151,15
+GEN start op=0x31 range=3 rate=200 ms=1151
+GEN done frames=230 late=0
+frames=1148  period avg/min/max us=1000/1000/1069  scan avg/min/max us=55/52/84
+scan cyc avg/min/max=8348/7801/12472  JITTER=4671cyc/31140ns  row timeouts=0
+frame changes=230  build cyc avg/min/max=24319/22976/28155  build avg us=162
+Persistent start-to-start us sum=1149386  n=1149  avg=1000.336  max=1069  gaps=0
+# > G31,7,400,1801,8
+GEN start op=0x31 range=7 rate=400 ms=1801
+GEN done frames=720 late=0
+frames=1800  period avg/min/max us=1000/1000/1186  scan avg/min/max us=60/52/110
+scan cyc avg/min/max=9080/7801/16412  JITTER=8611cyc/57406ns  row timeouts=0
+frame changes=720  build cyc avg/min/max=22642/19057/27982  build avg us=150
+Persistent start-to-start us sum=1801754  n=1801  avg=1000.419  max=1186  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,5,200,1438,8
+GEN start op=0x30 range=5 rate=200 ms=1438
+GEN done frames=287 late=0
+frames=287  period avg/min/max us=1000/1000/1000  scan avg/min/max us=109/102/124
+scan cyc avg/min/max=16322/15272/18647  JITTER=3375cyc/22500ns  row timeouts=0
+frame changes=287  build cyc avg/min/max=24387/22922/29792  build avg us=162
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,5,200,1530,15
+GEN start op=0x30 range=5 rate=200 ms=1530
+GEN done frames=306 late=0
+frames=306  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/61/85
+scan cyc avg/min/max=9861/9146/12775  JITTER=3629cyc/24193ns  row timeouts=0
+frame changes=306  build cyc avg/min/max=23656/22147/28848  build avg us=157
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,2,200,1467,15
+GEN start op=0x30 range=2 rate=200 ms=1467
+GEN done frames=293 late=0
+frames=293  period avg/min/max us=1000/1000/1000  scan avg/min/max us=149/143/163
+scan cyc avg/min/max=22380/21389/24523  JITTER=3134cyc/20893ns  row timeouts=0
+frame changes=293  build cyc avg/min/max=24479/22923/29014  build avg us=163
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,255,200,1859,1
+GEN start op=0x30 range=255 rate=200 ms=1859
+GEN done frames=371 late=0
+frames=371  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/61/85
+scan cyc avg/min/max=9822/9225/12667  JITTER=3442cyc/22946ns  row timeouts=0
+frame changes=371  build cyc avg/min/max=22958/21623/27498  build avg us=153
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,3,200,1726,15
+GEN start op=0x31 range=3 rate=200 ms=1726
+GEN done frames=345 late=0
+frames=1722  period avg/min/max us=1000/1000/1002  scan avg/min/max us=182/178/203
+scan cyc avg/min/max=27362/26760/30510  JITTER=3750cyc/25000ns  row timeouts=0
+frame changes=345  build cyc avg/min/max=24456/22927/28764  build avg us=163
+Persistent start-to-start us sum=1723397  n=1723  avg=1000.230  max=1002  gaps=0
+# > W200,0,0,0
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,1
+G one frame queued
+# > S
+frames=2916  period avg/min/max us=1000/1000/1002  scan avg/min/max us=76/53/205
+scan cyc avg/min/max=11429/7916/30478  JITTER=22562cyc/150413ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30057/30057/30057  build avg us=200
+Persistent start-to-start us sum=2917762  n=2917  avg=1000.261  max=1002  gaps=0
+# > S
+frames=2130  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/64
+scan cyc avg/min/max=7969/7921/9582  JITTER=1661cyc/11073ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2130470  n=2130  avg=1000.221  max=1002  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=2816  period avg/min/max us=1000/1000/1003  scan avg/min/max us=76/53/114
+scan cyc avg/min/max=11465/7916/17112  JITTER=9196cyc/61306ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30782/30782/30782  build avg us=205
+Persistent start-to-start us sum=2817478  n=2817  avg=1000.170  max=1003  gaps=0
+# > S
+frames=2049  period avg/min/max us=1000/1000/1002  scan avg/min/max us=81/81/89
+scan cyc avg/min/max=12126/12053/13321  JITTER=1268cyc/8453ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2050336  n=2050  avg=1000.164  max=1002  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,5,200,1639,1
+GEN start op=0x30 range=5 rate=200 ms=1639
+GEN done frames=327 late=0
+frames=328  period avg/min/max us=1000/1000/1001  scan avg/min/max us=76/69/92
+scan cyc avg/min/max=11473/10439/13819  JITTER=3380cyc/22533ns  row timeouts=0
+frame changes=327  build cyc avg/min/max=23671/21867/30756  build avg us=157
+Persistent start-to-start us sum=1001  n=1  avg=1001.000  max=1001  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,5,200,1299,15
+GEN start op=0x30 range=5 rate=200 ms=1299
+GEN done frames=259 late=0
+frames=259  period avg/min/max us=1000/1000/1000  scan avg/min/max us=72/67/88
+scan cyc avg/min/max=10842/10007/13156  JITTER=3149cyc/20993ns  row timeouts=0
+frame changes=259  build cyc avg/min/max=24332/22910/31375  build avg us=162
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=1166  period avg/min/max us=1000/1000/1002  scan avg/min/max us=69/69/86
+scan cyc avg/min/max=10421/10332/12916  JITTER=2584cyc/17226ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29278/29278/29278  build avg us=195
+Persistent start-to-start us sum=1166311  n=1166  avg=1000.267  max=1002  gaps=0
+# > S
+frames=2019  period avg/min/max us=1000/1000/1002  scan avg/min/max us=69/69/79
+scan cyc avg/min/max=10419/10325/11844  JITTER=1519cyc/10126ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2020597  n=2020  avg=1000.296  max=1002  gaps=0
+# > G31,1,200,1876,15
+GEN start op=0x31 range=1 rate=200 ms=1876
+GEN done frames=375 late=0
+frames=1872  period avg/min/max us=1000/1000/1195  scan avg/min/max us=89/84/150
+scan cyc avg/min/max=13356/12583/22522  JITTER=9939cyc/66260ns  row timeouts=0
+frame changes=375  build cyc avg/min/max=23981/20840/28660  build avg us=159
+Persistent start-to-start us sum=1873827  n=1873  avg=1000.442  max=1195  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,200,1103,1
+GEN start op=0x31 range=255 rate=200 ms=1103
+GEN done frames=220 late=0
+frames=1098  period avg/min/max us=1000/1000/1185  scan avg/min/max us=57/52/238
+scan cyc avg/min/max=8629/7801/35693  JITTER=27892cyc/185946ns  row timeouts=0
+frame changes=220  build cyc avg/min/max=22122/19240/25586  build avg us=147
+Persistent start-to-start us sum=1099513  n=1099  avg=1000.467  max=1185  gaps=0
+# > G31,6,0,0,15
+G one frame queued
+# > S
+frames=1614  period avg/min/max us=1000/1000/1003  scan avg/min/max us=66/53/115
+scan cyc avg/min/max=10046/7914/17228  JITTER=9314cyc/62093ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=23884/23884/23884  build avg us=159
+Persistent start-to-start us sum=1615303  n=1615  avg=1000.188  max=1003  gaps=0
+# > S
+frames=1688  period avg/min/max us=1000/1000/1002  scan avg/min/max us=73/73/82
+scan cyc avg/min/max=10985/10936/12364  JITTER=1428cyc/9520ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1689235  n=1689  avg=1000.139  max=1002  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,2,0,0,1
+G one frame queued
+# > S
+frames=2786  period avg/min/max us=1000/1000/1003  scan avg/min/max us=88/56/144
+scan cyc avg/min/max=13322/8473/21567  JITTER=13094cyc/87293ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28191/28191/28191  build avg us=187
+Persistent start-to-start us sum=2787571  n=2787  avg=1000.205  max=1003  gaps=0
+# > S
+frames=1456  period avg/min/max us=1000/1000/1001  scan avg/min/max us=131/131/138
+scan cyc avg/min/max=19670/19633/20756  JITTER=1123cyc/7486ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1457218  n=1457  avg=1000.150  max=1001  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,400,1034,8
+GEN start op=0x31 range=5 rate=400 ms=1034
+GEN done frames=413 late=0
+frames=1032  period avg/min/max us=1000/1000/1195  scan avg/min/max us=77/68/134
+scan cyc avg/min/max=11553/10196/20107  JITTER=9911cyc/66073ns  row timeouts=0
+frame changes=413  build cyc avg/min/max=23934/20873/28649  build avg us=159
+Persistent start-to-start us sum=1033512  n=1033  avg=1000.496  max=1195  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,200,1205,1
+GEN start op=0x31 range=1 rate=200 ms=1205
+GEN done frames=241 late=0
+frames=1203  period avg/min/max us=1000/1000/1195  scan avg/min/max us=73/68/131
+scan cyc avg/min/max=11017/10196/19584  JITTER=9388cyc/62586ns  row timeouts=0
+frame changes=241  build cyc avg/min/max=23630/20993/28492  build avg us=157
+Persistent start-to-start us sum=1204481  n=1204  avg=1000.399  max=1195  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,1
+G one frame queued
+# > S
+frames=2907  period avg/min/max us=1000/1000/1129  scan avg/min/max us=124/56/240
+scan cyc avg/min/max=18618/8470/35973  JITTER=27503cyc/183353ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=31191/31191/31191  build avg us=207
+Persistent start-to-start us sum=2908704  n=2908  avg=1000.242  max=1129  gaps=0
+# > S
+frames=1708  period avg/min/max us=1000/1000/1002  scan avg/min/max us=57/56/68
+scan cyc avg/min/max=8530/8465/10183  JITTER=1718cyc/11453ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1709483  n=1709  avg=1000.283  max=1002  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,7,0,0,8
+G one frame queued
+# > S
+frames=2856  period avg/min/max us=1000/1000/1234  scan avg/min/max us=53/53/74
+scan cyc avg/min/max=8061/7914/10908  JITTER=2994cyc/19960ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=26673/26673/26673  build avg us=177
+Persistent start-to-start us sum=2857945  n=2857  avg=1000.331  max=1234  gaps=0
+# > S
+frames=1347  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/86
+scan cyc avg/min/max=7972/7909/12808  JITTER=4899cyc/32660ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1347303  n=1347  avg=1000.225  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,400,847,15
+GEN start op=0x31 range=1 rate=400 ms=847
+GEN done frames=338 late=0
+frames=846  period avg/min/max us=1000/1000/1193  scan avg/min/max us=60/52/108
+scan cyc avg/min/max=9130/7801/16006  JITTER=8205cyc/54700ns  row timeouts=0
+frame changes=338  build cyc avg/min/max=23904/20903/29145  build avg us=159
+Persistent start-to-start us sum=847432  n=847  avg=1000.510  max=1193  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,4,400,1287,15
+GEN start op=0x30 range=4 rate=400 ms=1287
+GEN done frames=514 late=0
+frames=514  period avg/min/max us=1000/1000/1000  scan avg/min/max us=98/92/113
+scan cyc avg/min/max=14786/13791/16797  JITTER=3006cyc/20040ns  row timeouts=0
+frame changes=514  build cyc avg/min/max=24318/22600/28345  build avg us=162
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,5,400,907,1
+GEN start op=0x30 range=5 rate=400 ms=907
+GEN done frames=362 late=0
+frames=362  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/61/87
+scan cyc avg/min/max=9824/9038/13068  JITTER=4030cyc/26866ns  row timeouts=0
+frame changes=362  build cyc avg/min/max=23641/22085/30223  build avg us=157
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,2,0,0,8
+G one frame queued
+# > S
+frames=1105  period avg/min/max us=1000/1000/1003  scan avg/min/max us=286/286/303
+scan cyc avg/min/max=43025/42931/45398  JITTER=2467cyc/16446ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=36490/36490/36490  build avg us=243
+Persistent start-to-start us sum=1105194  n=1105  avg=1000.176  max=1003  gaps=0
+# > S
+frames=1547  period avg/min/max us=1000/1000/1003  scan avg/min/max us=286/286/302
+scan cyc avg/min/max=43023/42931/45335  JITTER=2404cyc/16026ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1548273  n=1548  avg=1000.176  max=1003  gaps=0
+# > G31,255,200,1529,15
+GEN start op=0x31 range=255 rate=200 ms=1529
+GEN done frames=305 late=0
+frames=1523  period avg/min/max us=1000/1000/1056  scan avg/min/max us=55/52/82
+scan cyc avg/min/max=8362/7801/12357  JITTER=4556cyc/30373ns  row timeouts=0
+frame changes=305  build cyc avg/min/max=22946/21532/28198  build avg us=152
+Persistent start-to-start us sum=1524479  n=1524  avg=1000.314  max=1056  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,0,0,8
+G one frame queued
+# > S
+frames=2937  period avg/min/max us=1000/1000/1036  scan avg/min/max us=53/53/71
+scan cyc avg/min/max=7973/7912/10513  JITTER=2601cyc/17340ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28990/28990/28990  build avg us=193
+Persistent start-to-start us sum=2938743  n=2938  avg=1000.253  max=1036  gaps=0
+# > S
+frames=1798  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/63
+scan cyc avg/min/max=7970/7913/9390  JITTER=1477cyc/9846ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1799400  n=1799  avg=1000.222  max=1003  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,200,851,8
+GEN start op=0x31 range=5 rate=200 ms=851
+GEN done frames=170 late=0
+frames=848  period avg/min/max us=1000/1000/1189  scan avg/min/max us=72/66/132
+scan cyc avg/min/max=10860/9939/19760  JITTER=9821cyc/65473ns  row timeouts=0
+frame changes=170  build cyc avg/min/max=23198/20887/29266  build avg us=154
+Persistent start-to-start us sum=849400  n=849  avg=1000.471  max=1189  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,200,1017,15
+GEN start op=0x31 range=1 rate=200 ms=1017
+GEN done frames=203 late=0
+frames=1013  period avg/min/max us=1000/1000/1172  scan avg/min/max us=55/52/81
+scan cyc avg/min/max=8343/7801/12204  JITTER=4403cyc/29353ns  row timeouts=0
+frame changes=203  build cyc avg/min/max=24277/22879/28530  build avg us=161
+Persistent start-to-start us sum=1014455  n=1014  avg=1000.449  max=1172  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,0,0,8
+G one frame queued
+# > S
+frames=2957  period avg/min/max us=1000/1000/1036  scan avg/min/max us=55/53/91
+scan cyc avg/min/max=8317/7914/13558  JITTER=5644cyc/37626ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28857/28857/28857  build avg us=192
+Persistent start-to-start us sum=2958938  n=2958  avg=1000.317  max=1036  gaps=0
+# > S
+frames=1597  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/63
+scan cyc avg/min/max=7970/7913/9454  JITTER=1541cyc/10273ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1598381  n=1598  avg=1000.238  max=1002  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,400,1764,15
+GEN start op=0x31 range=255 rate=400 ms=1764
+GEN done frames=705 late=0
+frames=1762  period avg/min/max us=1000/1000/1187  scan avg/min/max us=60/52/108
+scan cyc avg/min/max=9079/7801/16137  JITTER=8336cyc/55573ns  row timeouts=0
+frame changes=705  build cyc avg/min/max=22622/19167/29073  build avg us=150
+Persistent start-to-start us sum=1763758  n=1763  avg=1000.430  max=1187  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,0,0,0,15
+G one frame queued
+# > S
+frames=2871  period avg/min/max us=1000/1000/1229  scan avg/min/max us=56/53/81
+scan cyc avg/min/max=8409/7921/12006  JITTER=4085cyc/27233ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=31244/31244/31244  build avg us=208
+Persistent start-to-start us sum=2872908  n=2872  avg=1000.316  max=1229  gaps=0
+# > S
+frames=2100  period avg/min/max us=1000/1000/1002  scan avg/min/max us=60/60/71
+scan cyc avg/min/max=9089/9029/10625  JITTER=1596cyc/10640ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2101476  n=2101  avg=1000.227  max=1002  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,3,200,1921,1
+GEN start op=0x30 range=3 rate=200 ms=1921
+GEN done frames=384 late=0
+frames=385  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/60/85
+scan cyc avg/min/max=9836/8973/12861  JITTER=3888cyc/25920ns  row timeouts=0
+frame changes=384  build cyc avg/min/max=23562/22041/28222  build avg us=157
+Persistent start-to-start us sum=1000  n=1  avg=1000.000  max=1000  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,255,400,1455,1
+GEN start op=0x30 range=255 rate=400 ms=1455
+GEN done frames=582 late=0
+frames=582  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/60/87
+scan cyc avg/min/max=9854/8884/13045  JITTER=4161cyc/27740ns  row timeouts=0
+frame changes=582  build cyc avg/min/max=22910/21430/27599  build avg us=152
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,8
+G one frame queued
+# > S
+frames=1105  period avg/min/max us=1000/1000/1002  scan avg/min/max us=69/69/125
+scan cyc avg/min/max=10425/10332/18709  JITTER=8377cyc/55846ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29443/29443/29443  build avg us=196
+Persistent start-to-start us sum=1105320  n=1105  avg=1000.290  max=1002  gaps=0
+# > S
+frames=2391  period avg/min/max us=1000/1000/1002  scan avg/min/max us=69/69/78
+scan cyc avg/min/max=10417/10331/11750  JITTER=1419cyc/9460ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2392642  n=2392  avg=1000.268  max=1002  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,3,0,0,1
+G one frame queued
+# > S
+frames=2776  period avg/min/max us=1000/1000/1019  scan avg/min/max us=67/67/83
+scan cyc avg/min/max=10175/10042/12456  JITTER=2414cyc/16093ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30196/30196/30196  build avg us=201
+Persistent start-to-start us sum=2777534  n=2777  avg=1000.192  max=1019  gaps=0
+# > S
+frames=1707  period avg/min/max us=1000/1000/1002  scan avg/min/max us=67/67/79
+scan cyc avg/min/max=10128/10046/11783  JITTER=1737cyc/11580ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1708279  n=1708  avg=1000.163  max=1002  gaps=0
+# > G31,0,0,0,15
+G one frame queued
+# > S
+frames=1618  period avg/min/max us=1000/1000/1002  scan avg/min/max us=74/67/106
+scan cyc avg/min/max=11149/10046/15730  JITTER=5684cyc/37893ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=32199/32199/32199  build avg us=214
+Persistent start-to-start us sum=1619256  n=1619  avg=1000.158  max=1002  gaps=0
+# > S
+frames=1306  period avg/min/max us=1000/1000/1001  scan avg/min/max us=77/77/85
+scan cyc avg/min/max=11539/11496/12629  JITTER=1133cyc/7553ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1307227  n=1307  avg=1000.174  max=1001  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,15
+G one frame queued
+# > S
+frames=2786  period avg/min/max us=1000/1000/1093  scan avg/min/max us=62/58/86
+scan cyc avg/min/max=9326/8716/12908  JITTER=4192cyc/27946ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30944/30944/30944  build avg us=206
+Persistent start-to-start us sum=2787949  n=2787  avg=1000.341  max=1093  gaps=0
+# > S
+frames=1316  period avg/min/max us=1000/1000/1002  scan avg/min/max us=58/58/67
+scan cyc avg/min/max=8768/8719/10104  JITTER=1385cyc/9233ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1317525  n=1317  avg=1000.399  max=1002  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,200,1631,1
+GEN start op=0x31 range=5 rate=200 ms=1631
+GEN done frames=326 late=0
+frames=1628  period avg/min/max us=1000/1000/1196  scan avg/min/max us=72/68/131
+scan cyc avg/min/max=10859/10195/19451  JITTER=9256cyc/61706ns  row timeouts=0
+frame changes=326  build cyc avg/min/max=23868/20930/30064  build avg us=159
+Persistent start-to-start us sum=1629572  n=1629  avg=1000.351  max=1196  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,15
+G one frame queued
+# > S
+frames=2902  period avg/min/max us=1000/1000/1002  scan avg/min/max us=84/69/143
+scan cyc avg/min/max=12731/10332/21409  JITTER=11077cyc/73846ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=23768/23768/23768  build avg us=158
+Persistent start-to-start us sum=2903767  n=2903  avg=1000.264  max=1002  gaps=0
+# > S
+frames=1537  period avg/min/max us=1000/1000/1002  scan avg/min/max us=80/80/91
+scan cyc avg/min/max=12104/12048/13684  JITTER=1636cyc/10906ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1538447  n=1538  avg=1000.291  max=1002  gaps=0
+# > G31,4,400,1093,8
+GEN start op=0x31 range=4 rate=400 ms=1093
+GEN done frames=437 late=0
+frames=1092  period avg/min/max us=1000/1000/1190  scan avg/min/max us=131/122/175
+scan cyc avg/min/max=19751/18349/25979  JITTER=7630cyc/50866ns  row timeouts=0
+frame changes=437  build cyc avg/min/max=23846/20678/29406  build avg us=158
+Persistent start-to-start us sum=1093523  n=1093  avg=1000.479  max=1190  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,3,0,0,8
+G one frame queued
+# > S
+frames=2880  period avg/min/max us=1000/1000/1179  scan avg/min/max us=70/58/130
+scan cyc avg/min/max=10539/8718/19527  JITTER=10809cyc/72060ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29700/29700/29700  build avg us=198
+Persistent start-to-start us sum=2882413  n=2881  avg=1000.490  max=1179  gaps=0
+# > S
+frames=1225  period avg/min/max us=1000/1000/1002  scan avg/min/max us=58/58/69
+scan cyc avg/min/max=8774/8717/10392  JITTER=1675cyc/11166ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1226514  n=1226  avg=1000.419  max=1002  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,200,1097,8
+GEN start op=0x31 range=1 rate=200 ms=1097
+GEN done frames=219 late=0
+frames=1093  period avg/min/max us=1000/1000/1003  scan avg/min/max us=89/72/131
+scan cyc avg/min/max=13399/10803/19681  JITTER=8878cyc/59186ns  row timeouts=0
+frame changes=219  build cyc avg/min/max=24059/20687/29144  build avg us=160
+Persistent start-to-start us sum=1093372  n=1093  avg=1000.340  max=1003  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,0,0,8
+G one frame queued
+# > S
+frames=2864  period avg/min/max us=1000/1000/1003  scan avg/min/max us=425/85/569
+scan cyc avg/min/max=63837/12737/85280  JITTER=72543cyc/483620ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2866375  n=2865  avg=1000.480  max=1003  gaps=0
+# > S
+frames=1396  period avg/min/max us=1000/1000/1003  scan avg/min/max us=500/499/510
+scan cyc avg/min/max=74962/74902/75799  JITTER=897cyc/5980ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1396752  n=1396  avg=1000.539  max=1003  gaps=0
+# > G31,6,400,1555,15
+GEN start op=0x31 range=6 rate=400 ms=1555
+GEN done frames=622 late=0
+frames=1555  period avg/min/max us=1000/1000/1184  scan avg/min/max us=89/80/539
+scan cyc avg/min/max=13395/12004/80830  JITTER=68826cyc/458840ns  row timeouts=0
+frame changes=622  build cyc avg/min/max=24038/20863/27094  build avg us=160
+Persistent start-to-start us sum=1555805  n=1555  avg=1000.518  max=1184  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,7,0,0,1
+G one frame queued
+# > S
+frames=2911  period avg/min/max us=1000/1000/1187  scan avg/min/max us=70/53/120
+scan cyc avg/min/max=10534/7921/18049  JITTER=10128cyc/67520ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29319/29319/29319  build avg us=195
+Persistent start-to-start us sum=2912825  n=2912  avg=1000.283  max=1187  gaps=0
+# > S
+frames=2049  period avg/min/max us=1000/1000/1003  scan avg/min/max us=53/53/64
+scan cyc avg/min/max=7970/7914/9544  JITTER=1630cyc/10866ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2050480  n=2050  avg=1000.234  max=1003  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,5,200,1141,1
+GEN start op=0x30 range=5 rate=200 ms=1141
+GEN done frames=228 late=0
+frames=229  period avg/min/max us=1000/1000/1000  scan avg/min/max us=81/55/97
+scan cyc avg/min/max=12173/8219/14613  JITTER=6394cyc/42626ns  row timeouts=0
+frame changes=228  build cyc avg/min/max=24420/22952/28065  build avg us=162
+Persistent start-to-start us sum=1000  n=1  avg=1000.000  max=1000  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,0,200,1891,1
+GEN start op=0x30 range=0 rate=200 ms=1891
+GEN done frames=378 late=0
+frames=378  period avg/min/max us=1000/1000/1000  scan avg/min/max us=352/346/364
+scan cyc avg/min/max=52882/51828/54470  JITTER=2642cyc/17613ns  row timeouts=0
+frame changes=378  build cyc avg/min/max=24436/23039/29116  build avg us=162
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,7,0,0,15
+G one frame queued
+# > S
+frames=1115  period avg/min/max us=1000/1000/1003  scan avg/min/max us=53/53/68
+scan cyc avg/min/max=7974/7914/10278  JITTER=2364cyc/15760ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28190/28190/28190  build avg us=187
+Persistent start-to-start us sum=1115248  n=1115  avg=1000.222  max=1003  gaps=0
+# > S
+frames=1366  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/63
+scan cyc avg/min/max=7967/7915/9473  JITTER=1558cyc/10386ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1367330  n=1367  avg=1000.241  max=1002  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,2,200,1251,1
+GEN start op=0x31 range=2 rate=200 ms=1251
+GEN done frames=250 late=0
+frames=1248  period avg/min/max us=1000/1000/1029  scan avg/min/max us=290/287/313
+scan cyc avg/min/max=43624/43045/46947  JITTER=3902cyc/26013ns  row timeouts=0
+frame changes=250  build cyc avg/min/max=24367/23048/28641  build avg us=162
+Persistent start-to-start us sum=1249275  n=1249  avg=1000.220  max=1029  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,15
+G one frame queued
+# > S
+frames=2921  period avg/min/max us=1000/1000/1003  scan avg/min/max us=131/63/324
+scan cyc avg/min/max=19674/9399/48535  JITTER=39136cyc/260906ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28981/28981/28981  build avg us=193
+Persistent start-to-start us sum=2922794  n=2922  avg=1000.272  max=1003  gaps=0
+# > S
+frames=1958  period avg/min/max us=1000/1000/1002  scan avg/min/max us=63/63/72
+scan cyc avg/min/max=9467/9403/10877  JITTER=1474cyc/9826ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1959908  n=1959  avg=1000.464  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=2836  period avg/min/max us=1000/1000/1167  scan avg/min/max us=54/53/137
+scan cyc avg/min/max=8194/7914/20604  JITTER=12690cyc/84600ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=35861/35861/35861  build avg us=239
+Persistent start-to-start us sum=2836935  n=2836  avg=1000.330  max=1167  gaps=0
+# > S
+frames=1768  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/64
+scan cyc avg/min/max=7968/7916/9574  JITTER=1658cyc/11053ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1769393  n=1769  avg=1000.222  max=1002  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,1
+G one frame queued
+# > S
+frames=2786  period avg/min/max us=1000/1000/1003  scan avg/min/max us=83/53/126
+scan cyc avg/min/max=12506/7914/18628  JITTER=10714cyc/71426ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30559/30559/30559  build avg us=203
+Persistent start-to-start us sum=2787510  n=2787  avg=1000.183  max=1003  gaps=0
+# > S
+frames=2009  period avg/min/max us=1000/1000/1002  scan avg/min/max us=97/97/106
+scan cyc avg/min/max=14650/14599/15951  JITTER=1352cyc/9013ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2010326  n=2010  avg=1000.162  max=1002  gaps=0
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=1579  period avg/min/max us=1000/1000/1002  scan avg/min/max us=85/81/136
+scan cyc avg/min/max=12797/12083/20223  JITTER=8140cyc/54266ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30674/30674/30674  build avg us=204
+Persistent start-to-start us sum=1580258  n=1580  avg=1000.163  max=1002  gaps=0
+# > S
+frames=2220  period avg/min/max us=1000/1000/1003  scan avg/min/max us=81/81/93
+scan cyc avg/min/max=12125/12085/13971  JITTER=1886cyc/12573ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2221375  n=2221  avg=1000.169  max=1003  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,3,400,1814,15
+GEN start op=0x30 range=3 rate=400 ms=1814
+GEN done frames=725 late=0
+frames=725  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/61/85
+scan cyc avg/min/max=9859/9038/12756  JITTER=3718cyc/24786ns  row timeouts=0
+frame changes=725  build cyc avg/min/max=24245/22626/31121  build avg us=161
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,200,1540,1
+GEN start op=0x31 range=6 rate=200 ms=1540
+GEN done frames=308 late=0
+frames=1537  period avg/min/max us=1000/1000/1002  scan avg/min/max us=84/80/109
+scan cyc avg/min/max=12637/11999/16330  JITTER=4331cyc/28873ns  row timeouts=0
+frame changes=308  build cyc avg/min/max=24383/22992/29370  build avg us=162
+Persistent start-to-start us sum=1538494  n=1538  avg=1000.321  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,0,0,1
+G one frame queued
+# > S
+frames=2881  period avg/min/max us=1000/1000/1003  scan avg/min/max us=58/53/164
+scan cyc avg/min/max=8737/7913/24666  JITTER=16753cyc/111686ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30401/30401/30401  build avg us=202
+Persistent start-to-start us sum=2882615  n=2882  avg=1000.213  max=1003  gaps=0
+# > S
+frames=1607  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/65
+scan cyc avg/min/max=7971/7919/9809  JITTER=1890cyc/12600ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1608372  n=1608  avg=1000.231  max=1002  gaps=0
+# > W300,300,300,300
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,7,0,0,1
+G one frame queued
+# > S
+frames=2776  period avg/min/max us=1000/1000/1003  scan avg/min/max us=55/53/91
+scan cyc avg/min/max=8335/7921/13604  JITTER=5683cyc/37886ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=27992/27992/27992  build avg us=186
+Persistent start-to-start us sum=2777871  n=2777  avg=1000.314  max=1003  gaps=0
+# > S
+frames=1236  period avg/min/max us=1000/1000/1001  scan avg/min/max us=53/53/68
+scan cyc avg/min/max=7972/7916/9847  JITTER=1931cyc/12873ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1237282  n=1237  avg=1000.228  max=1001  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=2766  period avg/min/max us=1000/1000/1003  scan avg/min/max us=64/53/106
+scan cyc avg/min/max=9643/7910/15809  JITTER=7899cyc/52660ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30444/30444/30444  build avg us=202
+Persistent start-to-start us sum=2767702  n=2767  avg=1000.254  max=1003  gaps=0
+# > S
+frames=2080  period avg/min/max us=1000/1000/1004  scan avg/min/max us=80/80/98
+scan cyc avg/min/max=12107/12019/14577  JITTER=2558cyc/17053ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2081654  n=2081  avg=1000.314  max=1004  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,4,400,1359,1
+GEN start op=0x31 range=4 rate=400 ms=1359
+GEN done frames=543 late=0
+frames=1358  period avg/min/max us=1000/1000/1186  scan avg/min/max us=82/62/136
+scan cyc avg/min/max=12407/9316/20322  JITTER=11006cyc/73373ns  row timeouts=0
+frame changes=543  build cyc avg/min/max=23036/19563/31678  build avg us=153
+Persistent start-to-start us sum=1359564  n=1359  avg=1000.415  max=1186  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,200,1923,15
+GEN start op=0x31 range=5 rate=200 ms=1923
+GEN done frames=384 late=0
+frames=1917  period avg/min/max us=1000/1000/1004  scan avg/min/max us=100/96/124
+scan cyc avg/min/max=15067/14404/18672  JITTER=4268cyc/28453ns  row timeouts=0
+frame changes=384  build cyc avg/min/max=24407/23005/29452  build avg us=162
+Persistent start-to-start us sum=1918547  n=1918  avg=1000.285  max=1004  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,4,0,0,8
+G one frame queued
+# > S
+frames=2901  period avg/min/max us=1000/1000/1003  scan avg/min/max us=106/95/141
+scan cyc avg/min/max=15996/14190/21211  JITTER=7021cyc/46806ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=36285/36285/36285  build avg us=241
+Persistent start-to-start us sum=2902969  n=2902  avg=1000.334  max=1003  gaps=0
+# > S
+frames=2240  period avg/min/max us=1000/1000/1002  scan avg/min/max us=124/123/135
+scan cyc avg/min/max=18607/18524/20185  JITTER=1661cyc/11073ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2242151  n=2241  avg=1000.514  max=1002  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,4,0,0,8
+G one frame queued
+# > S
+frames=2776  period avg/min/max us=1000/1000/1003  scan avg/min/max us=81/73/150
+scan cyc avg/min/max=12214/10955/21923  JITTER=10968cyc/73120ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2777747  n=2777  avg=1000.269  max=1003  gaps=0
+# > S
+frames=2320  period avg/min/max us=1000/1000/1002  scan avg/min/max us=73/73/83
+scan cyc avg/min/max=11089/10943/12452  JITTER=1509cyc/10060ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2322576  n=2322  avg=1000.248  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,0,0,1
+G one frame queued
+# > S
+frames=2866  period avg/min/max us=1000/1000/1002  scan avg/min/max us=56/53/83
+scan cyc avg/min/max=8410/7918/12390  JITTER=4472cyc/29813ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29126/29126/29126  build avg us=194
+Persistent start-to-start us sum=2867647  n=2867  avg=1000.226  max=1002  gaps=0
+# > S
+frames=1377  period avg/min/max us=1000/1000/1003  scan avg/min/max us=53/53/77
+scan cyc avg/min/max=7974/7918/11490  JITTER=3572cyc/23813ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1377307  n=1377  avg=1000.223  max=1003  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,4,0,0,8
+G one frame queued
+# > S
+frames=2756  period avg/min/max us=1000/1000/1204  scan avg/min/max us=53/53/69
+scan cyc avg/min/max=7974/7916/10061  JITTER=2145cyc/14300ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=27862/27862/27862  build avg us=185
+Persistent start-to-start us sum=2757817  n=2757  avg=1000.296  max=1204  gaps=0
+# > S
+frames=1939  period avg/min/max us=1000/1000/1003  scan avg/min/max us=53/53/63
+scan cyc avg/min/max=7968/7913/9426  JITTER=1513cyc/10086ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1940466  n=1940  avg=1000.240  max=1003  gaps=0
+# > G31,4,200,1397,15
+GEN start op=0x31 range=4 rate=200 ms=1397
+GEN done frames=279 late=0
+frames=1392  period avg/min/max us=1000/1000/1003  scan avg/min/max us=56/52/82
+scan cyc avg/min/max=8456/7801/12303  JITTER=4502cyc/30013ns  row timeouts=0
+frame changes=279  build cyc avg/min/max=23631/22239/28081  build avg us=157
+Persistent start-to-start us sum=1393386  n=1393  avg=1000.277  max=1003  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,15
+G one frame queued
+# > S
+frames=2916  period avg/min/max us=1000/1000/1207  scan avg/min/max us=63/53/88
+scan cyc avg/min/max=9510/7920/13127  JITTER=5207cyc/34713ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29873/29873/29873  build avg us=199
+Persistent start-to-start us sum=2917949  n=2917  avg=1000.325  max=1207  gaps=0
+# > S
+frames=1216  period avg/min/max us=1000/1000/1002  scan avg/min/max us=57/56/76
+scan cyc avg/min/max=8534/8469/11194  JITTER=2725cyc/18166ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1217322  n=1217  avg=1000.265  max=1002  gaps=0
+# > G30,255,400,1672,8
+GEN start op=0x30 range=255 rate=400 ms=1672
+GEN done frames=668 late=0
+frames=668  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/60/85
+scan cyc avg/min/max=9832/8959/12649  JITTER=3690cyc/24600ns  row timeouts=0
+frame changes=668  build cyc avg/min/max=22925/21579/27699  build avg us=152
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,200,1808,8
+GEN start op=0x31 range=5 rate=200 ms=1808
+GEN done frames=361 late=0
+frames=1803  period avg/min/max us=1000/1000/1003  scan avg/min/max us=71/68/96
+scan cyc avg/min/max=10728/10189/14467  JITTER=4278cyc/28520ns  row timeouts=0
+frame changes=361  build cyc avg/min/max=24322/22922/29098  build avg us=162
+Persistent start-to-start us sum=1803411  n=1803  avg=1000.228  max=1003  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,5,200,1927,8
+GEN start op=0x30 range=5 rate=200 ms=1927
+GEN done frames=385 late=0
+frames=385  period avg/min/max us=1000/1000/1000  scan avg/min/max us=109/103/123
+scan cyc avg/min/max=16320/15430/18416  JITTER=2986cyc/19906ns  row timeouts=0
+frame changes=385  build cyc avg/min/max=24435/22850/30070  build avg us=162
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,0,400,1246,1
+GEN start op=0x31 range=0 rate=400 ms=1246
+GEN done frames=498 late=0
+frames=1245  period avg/min/max us=1000/1000/1199  scan avg/min/max us=60/52/103
+scan cyc avg/min/max=9073/7801/15424  JITTER=7623cyc/50820ns  row timeouts=0
+frame changes=498  build cyc avg/min/max=24040/21067/28500  build avg us=160
+Persistent start-to-start us sum=1245547  n=1245  avg=1000.439  max=1199  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,1
+G one frame queued
+# > S
+frames=2882  period avg/min/max us=1000/1000/1003  scan avg/min/max us=80/53/189
+scan cyc avg/min/max=12005/7922/28362  JITTER=20440cyc/136266ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=22748/22748/22748  build avg us=151
+Persistent start-to-start us sum=2883582  n=2883  avg=1000.202  max=1003  gaps=0
+# > S
+frames=1688  period avg/min/max us=1000/1000/1002  scan avg/min/max us=69/69/78
+scan cyc avg/min/max=10415/10326/11737  JITTER=1411cyc/9406ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1689481  n=1689  avg=1000.285  max=1002  gaps=0
+# > G31,4,200,861,15
+GEN start op=0x31 range=4 rate=200 ms=861
+GEN done frames=172 late=0
+frames=859  period avg/min/max us=1000/1000/1002  scan avg/min/max us=72/68/97
+scan cyc avg/min/max=10816/10193/14403  JITTER=4210cyc/28066ns  row timeouts=0
+frame changes=172  build cyc avg/min/max=24423/23175/28635  build avg us=162
+Persistent start-to-start us sum=859204  n=859  avg=1000.237  max=1002  gaps=0
+# > W300,300,300,300
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,0,0,15
+G one frame queued
+# > S
+frames=2891  period avg/min/max us=1000/1000/1002  scan avg/min/max us=58/53/98
+scan cyc avg/min/max=8756/7916/14754  JITTER=6838cyc/45586ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=26675/26675/26675  build avg us=177
+Persistent start-to-start us sum=2892918  n=2892  avg=1000.317  max=1002  gaps=0
+# > S
+frames=2421  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/81
+scan cyc avg/min/max=7971/7909/11945  JITTER=4036cyc/26906ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2421613  n=2421  avg=1000.253  max=1002  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,8
+G one frame queued
+# > S
+frames=2776  period avg/min/max us=1000/1000/1002  scan avg/min/max us=59/53/84
+scan cyc avg/min/max=8948/7912/12540  JITTER=4628cyc/30853ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29703/29703/29703  build avg us=198
+Persistent start-to-start us sum=2777701  n=2777  avg=1000.252  max=1002  gaps=0
+# > S
+frames=2140  period avg/min/max us=1000/1000/1001  scan avg/min/max us=69/69/82
+scan cyc avg/min/max=10419/10332/12289  JITTER=1957cyc/13046ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2141570  n=2141  avg=1000.266  max=1001  gaps=0
+# > G30,0,200,1663,1
+GEN start op=0x30 range=0 rate=200 ms=1663
+GEN done frames=332 late=0
+frames=333  period avg/min/max us=1000/1000/1000  scan avg/min/max us=114/78/129
+scan cyc avg/min/max=17114/11696/19295  JITTER=7599cyc/50660ns  row timeouts=0
+frame changes=332  build cyc avg/min/max=24435/23040/29789  build avg us=162
+Persistent start-to-start us sum=1000  n=1  avg=1000.000  max=1000  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=1145  period avg/min/max us=1000/1000/1002  scan avg/min/max us=80/80/99
+scan cyc avg/min/max=12105/12048/14757  JITTER=2709cyc/18060ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=31001/31001/31001  build avg us=206
+Persistent start-to-start us sum=1145374  n=1145  avg=1000.327  max=1002  gaps=0
+# > S
+frames=2029  period avg/min/max us=1000/1000/1002  scan avg/min/max us=80/80/89
+scan cyc avg/min/max=12105/12033/13327  JITTER=1294cyc/8626ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2030578  n=2030  avg=1000.285  max=1002  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,15
+G one frame queued
+# > S
+frames=2745  period avg/min/max us=1000/1000/1246  scan avg/min/max us=61/58/89
+scan cyc avg/min/max=9277/8719/13298  JITTER=4579cyc/30526ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29647/29647/29647  build avg us=197
+Persistent start-to-start us sum=2747489  n=2746  avg=1000.542  max=1246  gaps=0
+# > S
+frames=1426  period avg/min/max us=1000/1000/1001  scan avg/min/max us=58/58/69
+scan cyc avg/min/max=8772/8719/10316  JITTER=1597cyc/10646ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1427560  n=1427  avg=1000.392  max=1001  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,400,1686,8
+GEN start op=0x31 range=5 rate=400 ms=1686
+GEN done frames=674 late=0
+frames=1685  period avg/min/max us=1000/1000/1204  scan avg/min/max us=77/68/127
+scan cyc avg/min/max=11632/10197/18977  JITTER=8780cyc/58533ns  row timeouts=0
+frame changes=674  build cyc avg/min/max=23902/20895/29006  build avg us=159
+Persistent start-to-start us sum=1686901  n=1686  avg=1000.534  max=1204  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,1
+G one frame queued
+# > S
+frames=2921  period avg/min/max us=1000/1000/1197  scan avg/min/max us=60/58/79
+scan cyc avg/min/max=9070/8714/11812  JITTER=3098cyc/20653ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=34749/34749/34749  build avg us=231
+Persistent start-to-start us sum=2923316  n=2922  avg=1000.450  max=1197  gaps=0
+# > S
+frames=1576  period avg/min/max us=1000/1000/1002  scan avg/min/max us=58/58/67
+scan cyc avg/min/max=8769/8718/10090  JITTER=1372cyc/9146ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1577656  n=1577  avg=1000.416  max=1002  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,0,0,8
+G one frame queued
+# > S
+frames=2795  period avg/min/max us=1000/1000/1183  scan avg/min/max us=53/53/112
+scan cyc avg/min/max=8090/7921/16367  JITTER=8446cyc/56306ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=27441/27441/27441  build avg us=182
+Persistent start-to-start us sum=2797908  n=2797  avg=1000.325  max=1183  gaps=0
+# > S
+frames=1447  period avg/min/max us=1000/1000/1003  scan avg/min/max us=53/53/76
+scan cyc avg/min/max=7978/7908/11385  JITTER=3477cyc/23180ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1448316  n=1448  avg=1000.218  max=1003  gaps=0
+# > W2567,3300,5367,3767
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=2567 T1 blue=3300 T2 green=5367 T3 yellow=3767  sum=15001
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,1,200,1343,15
+GEN start op=0x30 range=1 rate=200 ms=1343
+GEN done frames=268 late=0
+frames=269  period avg/min/max us=1000/1000/1001  scan avg/min/max us=216/81/228
+scan cyc avg/min/max=32422/12155/34177  JITTER=22022cyc/146813ns  row timeouts=0
+frame changes=268  build cyc avg/min/max=24362/23104/30873  build avg us=162
+Persistent start-to-start us sum=1001  n=1  avg=1001.000  max=1001  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=1146  period avg/min/max us=1000/1000/1001  scan avg/min/max us=67/67/84
+scan cyc avg/min/max=10133/10025/12484  JITTER=2459cyc/16393ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28829/28829/28829  build avg us=192
+Persistent start-to-start us sum=1146182  n=1146  avg=1000.159  max=1001  gaps=0
+# > S
+frames=1899  period avg/min/max us=1000/1000/1003  scan avg/min/max us=67/67/76
+scan cyc avg/min/max=10130/10039/11425  JITTER=1386cyc/9240ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1900354  n=1900  avg=1000.186  max=1003  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,200,1183,15
+GEN start op=0x31 range=1 rate=200 ms=1183
+GEN done frames=236 late=0
+frames=1178  period avg/min/max us=1000/1000/1194  scan avg/min/max us=55/52/105
+scan cyc avg/min/max=8375/7801/15734  JITTER=7933cyc/52886ns  row timeouts=0
+frame changes=236  build cyc avg/min/max=24271/21363/27071  build avg us=161
+Persistent start-to-start us sum=1179557  n=1179  avg=1000.472  max=1194  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,4,0,0,1
+G one frame queued
+# > S
+frames=2962  period avg/min/max us=1000/1000/1281  scan avg/min/max us=65/53/84
+scan cyc avg/min/max=9862/7921/12655  JITTER=4734cyc/31560ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=34022/34022/34022  build avg us=226
+Persistent start-to-start us sum=2963801  n=2963  avg=1000.270  max=1281  gaps=0
+# > S
+frames=2301  period avg/min/max us=1000/1000/1002  scan avg/min/max us=67/67/82
+scan cyc avg/min/max=10130/10036/12243  JITTER=2207cyc/14713ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=2302384  n=2302  avg=1000.167  max=1002  gaps=0
+# > W800,800,800,800
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=800 T1 blue=800 T2 green=800 T3 yellow=800  sum=3200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,6,0,0,8
+G one frame queued
+# > S
+frames=2826  period avg/min/max us=1000/1000/1125  scan avg/min/max us=69/67/104
+scan cyc avg/min/max=10378/10046/15533  JITTER=5487cyc/36580ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30076/30076/30076  build avg us=200
+Persistent start-to-start us sum=2827853  n=2827  avg=1000.302  max=1125  gaps=0
+# > S
+frames=1688  period avg/min/max us=1000/1000/1002  scan avg/min/max us=69/69/103
+scan cyc avg/min/max=10419/10329/15420  JITTER=5091cyc/33940ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1688504  n=1688  avg=1000.299  max=1002  gaps=0
+# > W500,500,500,500
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=500 T1 blue=500 T2 green=500 T3 yellow=500  sum=2000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,0,400,951,8
+GEN start op=0x31 range=0 rate=400 ms=951
+GEN done frames=380 late=0
+frames=950  period avg/min/max us=1000/1000/1192  scan avg/min/max us=85/76/139
+scan cyc avg/min/max=12807/11383/20912  JITTER=9529cyc/63526ns  row timeouts=0
+frame changes=380  build cyc avg/min/max=23893/20866/29534  build avg us=159
+Persistent start-to-start us sum=951485  n=951  avg=1000.510  max=1192  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,1
+G one frame queued
+# > S
+frames=2937  period avg/min/max us=1000/1000/1003  scan avg/min/max us=57/53/89
+scan cyc avg/min/max=8636/7918/13278  JITTER=5360cyc/35733ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=36641/36641/36641  build avg us=244
+Persistent start-to-start us sum=2938598  n=2938  avg=1000.204  max=1003  gaps=0
+# > S
+frames=1357  period avg/min/max us=1000/1000/1001  scan avg/min/max us=53/53/95
+scan cyc avg/min/max=7972/7916/14186  JITTER=6270cyc/41800ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1357316  n=1357  avg=1000.233  max=1001  gaps=0
+# > W200,200,200,200
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,6,400,1944,8
+GEN start op=0x30 range=6 rate=400 ms=1944
+GEN done frames=777 late=0
+frames=778  period avg/min/max us=1000/1000/1000  scan avg/min/max us=65/53/90
+scan cyc avg/min/max=9857/7928/13608  JITTER=5680cyc/37866ns  row timeouts=0
+frame changes=777  build cyc avg/min/max=24241/22736/28264  build avg us=161
+Persistent start-to-start us sum=1000  n=1  avg=1000.000  max=1000  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,2,400,1961,15
+GEN start op=0x30 range=2 rate=400 ms=1961
+GEN done frames=784 late=0
+frames=784  period avg/min/max us=1000/1000/1000  scan avg/min/max us=301/294/312
+scan cyc avg/min/max=45134/44140/46724  JITTER=2584cyc/17226ns  row timeouts=0
+frame changes=784  build cyc avg/min/max=24380/22469/28229  build avg us=162
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W0,0,0,16000
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=0 T1 blue=0 T2 green=0 T3 yellow=16000  sum=16000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G30,0,400,1966,15
+GEN start op=0x30 range=0 rate=400 ms=1966
+GEN done frames=786 late=0
+frames=786  period avg/min/max us=1000/1000/1000  scan avg/min/max us=381/374/391
+scan cyc avg/min/max=57131/56173/58573  JITTER=2400cyc/16000ns  row timeouts=0
+frame changes=786  build cyc avg/min/max=23667/22000/29900  build avg us=157
+Persistent start-to-start us sum=0  n=0  avg=0.000  max=0  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,1,0,0,15
+G one frame queued
+# > S
+frames=1146  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/70
+scan cyc avg/min/max=7972/7921/10506  JITTER=2585cyc/17233ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28916/28916/28916  build avg us=192
+Persistent start-to-start us sum=1146277  n=1146  avg=1000.242  max=1002  gaps=0
+# > S
+frames=1417  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/64
+scan cyc avg/min/max=7973/7914/9640  JITTER=1726cyc/11506ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1418361  n=1418  avg=1000.255  max=1002  gaps=0
+# > W3200,4500,10200,29900
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=3200 T1 blue=4500 T2 green=10200 T3 yellow=29900  sum=47800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,0,0,8
+G one frame queued
+# > S
+frames=2825  period avg/min/max us=1000/1000/1112  scan avg/min/max us=265/53/570
+scan cyc avg/min/max=39799/7922/84906  JITTER=76984cyc/513226ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=20821/20821/20821  build avg us=138
+Persistent start-to-start us sum=2826903  n=2826  avg=1000.320  max=1112  gaps=0
+# > S
+frames=1899  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/84
+scan cyc avg/min/max=7973/7918/12394  JITTER=4476cyc/29840ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1899420  n=1899  avg=1000.221  max=1002  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,0,0,0,15
+G one frame queued
+# > S
+frames=2805  period avg/min/max us=1000/1000/1135  scan avg/min/max us=410/53/959
+scan cyc avg/min/max=61585/7913/143819  JITTER=135906cyc/906040ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=29586/29586/29586  build avg us=197
+Persistent start-to-start us sum=2806636  n=2806  avg=1000.227  max=1135  gaps=0
+# > S
+frames=1928  period avg/min/max us=1000/1000/1002  scan avg/min/max us=937/937/947
+scan cyc avg/min/max=140576/140508/142032  JITTER=1524cyc/10160ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1929161  n=1929  avg=1000.083  max=1002  gaps=0
+# > G31,255,200,1551,1
+GEN start op=0x31 range=255 rate=200 ms=1551
+GEN done frames=310 late=0
+frames=1549  period avg/min/max us=1000/1000/1192  scan avg/min/max us=57/52/982
+scan cyc avg/min/max=8614/7801/147304  JITTER=139503cyc/930020ns  row timeouts=0
+frame changes=310  build cyc avg/min/max=22605/19190/25705  build avg us=150
+Persistent start-to-start us sum=1549816  n=1549  avg=1000.527  max=1192  gaps=0
+# > W200,0,0,0
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=0 T2 green=0 T3 yellow=0  sum=200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,255,0,0,8
+G one frame queued
+# > S
+frames=2972  period avg/min/max us=1000/1000/1125  scan avg/min/max us=53/53/121
+scan cyc avg/min/max=7981/7916/18114  JITTER=10198cyc/67986ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=30461/30461/30461  build avg us=203
+Persistent start-to-start us sum=2973881  n=2973  avg=1000.296  max=1125  gaps=0
+# > S
+frames=1366  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/72
+scan cyc avg/min/max=7970/7917/10865  JITTER=2948cyc/19653ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1367326  n=1367  avg=1000.238  max=1002  gaps=0
+# > W300,300,300,300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=300 T1 blue=300 T2 green=300 T3 yellow=300  sum=1200
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,5,0,0,1
+G one frame queued
+# > S
+frames=2876  period avg/min/max us=1000/1000/1002  scan avg/min/max us=55/53/127
+scan cyc avg/min/max=8294/7921/18376  JITTER=10455cyc/69700ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=22494/22494/22494  build avg us=149
+Persistent start-to-start us sum=2877863  n=2877  avg=1000.300  max=1002  gaps=0
+# > S
+frames=1708  period avg/min/max us=1000/1000/1002  scan avg/min/max us=58/58/96
+scan cyc avg/min/max=8776/8717/14453  JITTER=5736cyc/38240ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1709682  n=1709  avg=1000.399  max=1002  gaps=0
+# > W200,200,200,200
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=200 T1 blue=200 T2 green=200 T3 yellow=200  sum=800
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,7,0,0,15
+G one frame queued
+# > S
+frames=2856  period avg/min/max us=1000/1000/1002  scan avg/min/max us=53/53/77
+scan cyc avg/min/max=8095/7914/11601  JITTER=3687cyc/24580ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=35514/35514/35514  build avg us=236
+Persistent start-to-start us sum=2857744  n=2857  avg=1000.260  max=1002  gaps=0
+# > S
+frames=1879  period avg/min/max us=1000/1000/1003  scan avg/min/max us=53/53/69
+scan cyc avg/min/max=7972/7915/10344  JITTER=2429cyc/16193ns  row timeouts=0
+frame changes=0  build cyc avg/min/max=0/0/0  build avg us=0
+Persistent start-to-start us sum=1880460  n=1880  avg=1000.245  max=1003  gaps=0
+# > W7700,9900,16100,11300
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > B
+scan mode: bank windows
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# > G31,0,0,0,0
+G one frame queued
+# > S
+frames=2614  period avg/min/max us=1000/1000/1002  scan avg/min/max us=368/53/950
+scan cyc avg/min/max=55304/7916/142236  JITTER=134320cyc/895466ns  row timeouts=0
+frame changes=1  build cyc avg/min/max=28763/28763/28763  build avg us=191
+Persistent start-to-start us sum=2616485  n=2616  avg=1000.185  max=1002  gaps=0
+
+SOAK SUMMARY: 150 trials in 578 s, seed 7: {'still': 82, 'Persistent stream': 40, 'One-shot stream': 28}; 217245 scans in the trials' own statistics
+still trials: overhead (scan cycles - 20 x row) 1668 to 1907 cycles
+row timeouts at the end: (0,)
+problems: 0
+log: /Users/reiserm/Documents/GitHub/LED-Display_G6_Firmware_Panel/.claude/worktrees/panel-dim-linear/panel/bench/dim-scan-data/usb-floor2_soak2_20261221_073021.txt
+# > G31,0,0,0,0
+G one frame queued
+# > W7700,9900,16100,11300
+scan mode: bank windows (pending: core 1 applies it before its next frame)
+windows (ns at level 15, range 0): T0 violet=7700 T1 blue=9900 T2 green=16100 T3 yellow=11300  sum=45000
+Triggered table: not set (standard windows / 3, trigger edge: falling)
+# shutdown: dark frame queued, standard table set

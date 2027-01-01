@@ -17,14 +17,14 @@
 // scope here.
 //
 // Each stored frame is exactly the V1 Gray_16 wire payload (200 nibble-packed
-// pixels + 1 duty_cycle byte = PAYLOAD_DISPLAY_GRAY_16). Storing the canonical
+// pixels + 1 range byte = PAYLOAD_DISPLAY_GRAY_16). Storing the canonical
 // wire form means pack/unpack reuse the existing Message codec verbatim, so the
 // host-side reference model (panel/tools/test_psram_demo.py) and the firmware
 // agree byte-for-byte.
 namespace psram_store {
 
     constexpr uint16_t FRAME_COUNT = 100;
-    // 200 nibble-packed Gray_16 pixels (2 px/byte) + 1 duty_cycle byte. Equals
+    // 200 nibble-packed Gray_16 pixels (2 px/byte) + 1 range byte. Equals
     // the runtime PAYLOAD_DISPLAY_GRAY_16 (201); derived from the constexpr
     // PANEL_SIZE so it can size the constexpr below.
     constexpr size_t   FRAME_BYTES = (size_t)PANEL_SIZE * PANEL_SIZE / 2 + 1;  // 201
@@ -65,11 +65,11 @@ namespace psram_store {
     VerifyResult verify();
 
     // Decode frame[index] into `out` as a Gray_16 Pattern, applying display
-    // `mode`. When duty_override >= 0 it replaces the stored duty_cycle
-    // (used by the V2 0x60-0x63 explicit-duty commands); otherwise the stored
-    // duty is kept (0x50-0x53). Returns false on out-of-range index / !ready /
+    // `mode`. When range_override >= 0 it replaces the stored range
+    // (used by the V2 0x60-0x63 explicit-range commands); otherwise the stored
+    // range is kept (0x50-0x53). Returns false on out-of-range index / !ready /
     // ungenerated store.
-    bool load(uint16_t index, Pattern &out, DisplayMode mode, int duty_override = -1);
+    bool load(uint16_t index, Pattern &out, DisplayMode mode, int range_override = -1);
 
 }
 

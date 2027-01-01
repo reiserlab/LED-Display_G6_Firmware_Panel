@@ -46,6 +46,7 @@ bool arm_reply(uint8_t page);
 bool response_pending();
 void service_pending();
 
+
 }  // namespace BankStore
 
 #endif

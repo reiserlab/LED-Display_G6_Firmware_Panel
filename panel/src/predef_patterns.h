@@ -27,7 +27,7 @@ namespace predef {
     bool init();
 
     // Look up `slot` in the TOC; if populated, unpack pixels into `dst`
-    // (which is forced to Gray_2 Persistent at the blob's default_duty_cycle).
+    // (which is forced to Gray_2 Persistent at the glyph range, half of full).
     // Returns true on success.
     bool load_into(Pattern &dst, uint32_t slot);
 

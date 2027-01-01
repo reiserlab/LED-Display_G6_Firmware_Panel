@@ -53,7 +53,8 @@ constexpr uint8_t kFallbackErrGlyph[50] = {
     0x01, 0x20, 0x00, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 
-constexpr uint8_t kFallbackDutyCycle = 192;
+// Range of every error glyph (scan_logic.h): half of full.
+constexpr uint8_t kGlyphRange = 1;
 
 }  // namespace
 
@@ -131,8 +132,8 @@ bool load_into(Pattern &dst, uint32_t slot) {
     const uint8_t *payload = kPredefBlob + payload_off;
     uint8_t rows = payload[0];
     uint8_t cols = payload[1];
-    // payload[2] = format (== fmt); payload[3] = default_duty_cycle.
-    uint8_t default_duty = payload[3];
+    // payload[2] = format (== fmt); payload[3] = reserved (0): every glyph is
+    // shown at kGlyphRange.
 
     if (rows != PANEL_SIZE || cols != PANEL_SIZE) {
         Serial << "predef: slot " << slot << " dim mismatch (got "
@@ -142,10 +143,10 @@ bool load_into(Pattern &dst, uint32_t slot) {
 
     // Unpack Gray_2 (1 bit per pixel, MSB-first, row-major) into the Pattern's
     // matrix. The Pattern matrix stores 8-bit values; for Gray_2, only the
-    // low bit is meaningful (precompute_bcm_data treats nonzero as ON).
+    // low bit is meaningful (a lit Gray_2 pixel is level 15).
     const uint8_t *pixels = payload + 4;
     dst.set_gray_level(GrayLevel::Gray_2);
-    dst.set_duty_cycle(default_duty);
+    dst.set_range(kGlyphRange);
     dst.set_mode(DisplayMode::Persistent);
     size_t bit_idx = 0;
     for (size_t r = 0; r < PANEL_SIZE; r++) {
@@ -162,7 +163,7 @@ bool load_into(Pattern &dst, uint32_t slot) {
 
 void load_fallback_err(Pattern &dst) {
     dst.set_gray_level(GrayLevel::Gray_2);
-    dst.set_duty_cycle(kFallbackDutyCycle);
+    dst.set_range(kGlyphRange);
     dst.set_mode(DisplayMode::Persistent);
     size_t bit_idx = 0;
     for (size_t r = 0; r < PANEL_SIZE; r++) {

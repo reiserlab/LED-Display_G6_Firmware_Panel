@@ -31,7 +31,7 @@ Blob format (little-endian throughout):
     [0]      rows:               u8
     [1]      cols:               u8
     [2]      format:              u8 (= TOC format)
-    [3]      default_duty_cycle: u8
+    [3]      reserved:            u8 (= 0; glyphs are shown at the firmware's kGlyphRange)
     [4..]    packed pixel data
 """
 
@@ -74,7 +74,7 @@ TOP_ROW_OFFSET = 2
 BOT_ROW_OFFSET = 11
 LEFT_COL_OFFSET = 4
 INTER_CHAR_COL = LEFT_COL_OFFSET + GLYPH_WIDTH + 2  # = 11
-DEFAULT_DUTY_CYCLE = 192  # ~75% — visible but not blinding
+PAYLOAD_RESERVED = 0  # was a default duty cycle; the firmware picks the range
 
 # ---------------- Blob format constants ----------------
 
@@ -201,7 +201,7 @@ def build_blob(catalog, total_slots=TOTAL_SLOTS):
             PANEL_ROWS,
             PANEL_COLS,
             FORMAT_GRAY_2,
-            DEFAULT_DUTY_CYCLE,
+            PAYLOAD_RESERVED,
         )
         payloads[slot] = payload_header + pixels
 

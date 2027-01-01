@@ -7,10 +7,10 @@
 // original Will-authored coordinate logic preserved in iorodeo's
 // Display::sch_to_pos_index() (now deleted from display.cpp).
 //
-// Usage: bcm.cpp's precompute walks layout pixels (lr, lc), reads pat.matrix()(lr, lc),
+// Usage: scan_build.cpp's precompute walks layout pixels (lr, lc), reads pat.matrix()(lr, lc),
 // then looks up the SCHEMATIC (sch_row, sch_col) via layout_to_sch_row[lr][lc]
-// and layout_to_sch_col[lr][lc]. The schematic row drives row_on_mask[sch_row]
-// (which row pin to pull LOW) and the schematic col indexes into the PIO
+// and layout_to_sch_col[lr][lc]. The schematic row picks the row pin to pull LOW
+// (display_scan_twopio.cpp) and the schematic col indexes into the PIO
 // column word.
 
 #include <Arduino.h>
@@ -23,7 +23,7 @@ extern uint8_t layout_to_sch_row[PANEL_SIZE][PANEL_SIZE];
 extern uint8_t layout_to_sch_col[PANEL_SIZE][PANEL_SIZE];
 
 // Populate the lookup tables. Must be called once from setup1() before any
-// BCM precompute happens.
+// scan precompute happens.
 void init_index_maps();
 
 #endif

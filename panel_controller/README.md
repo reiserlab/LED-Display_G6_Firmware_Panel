@@ -31,9 +31,9 @@ pio run -d panel        -e pico_v031
    to multiple panels) and is electrically supported, but watch for two
    gotchas:
    - **USB-port current limit (~500 mA).** Two panels at high brightness
-     (duty_cycle ≈ 255 with many LEDs lit) can pull > 500 mA and brown out.
-     Bench sequence below uses moderate duty_cycle values; if you see USB
-     dropouts, drop the duty_cycle sweep range or use a powered USB hub.
+     (range 0 with many LEDs lit) can pull > 500 mA and brown out.
+     The bench sequence below lights few LEDs at range 0; if you see USB
+     dropouts, use a higher range (dimmer) or a powered USB hub.
    - **No backfeed.** Only one panel may be USB-connected at a time. Plugging
      a second USB into the peripheral while +5V is also bridged via J2 would cross
      two USB power rails. **Do not do that.**
@@ -74,9 +74,9 @@ The controller loops through:
    on first run (peripheral empty buffer) or `[parity|0x01, prev_cmd, prev_crc]` thereafter.
    CRC byte is CRC-8/AUTOSAR per `g6_01-panel-protocol.md` § CRC-8 algorithm.
    Canonical 202-byte COMM_CHECK CRC = `0x8B`.
-2. **Gray_2 cross**, duty_cycle=192 — visual: row+column-10 cross at high brightness.
-3. **Gray_16 gradient**, duty_cycle=128 — visual: left-to-right brightness ramp at half intensity.
-4. **Duty-cycle sweep** on Gray_16 gradient — brightness ramps each iteration.
+2. **Gray_2 cross**, range 0 — visual: row+column-10 cross at full brightness.
+3. **Gray_16 gradient**, range 1 — visual: left-to-right brightness ramp at half intensity.
+4. **Range sweep** on Gray_16 gradient — range 0 (full) to 6 (1/64), nominally halving each iteration, then range 7 (does not exist: dark).
 5. **COMM_CHECK with one byte flipped** + follow-up COMM_CHECK — expect
    `[parity|0x01, 0xFF, 0x00]` on the follow-up (the COMM_CHECK-fail sentinel).
 6. **Truncated frame** (3 bytes, length check fails) — CIPO unchanged from prev valid.

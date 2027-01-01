@@ -16,8 +16,8 @@ import serial
 from serial.tools import list_ports
 
 # ---- self-contained V1 all-on STREAM_FRAME builder (mirrors stream_trigger_test.py) ----
-def build_allon_stream(cmd, duty=255):
-    payload = bytes([0xFF] * 200 + [duty & 0xFF])          # 20x20 all px=15 + duty
+def build_allon_stream(cmd, rng=0):
+    payload = bytes([0xFF] * 200 + [rng & 0xFF])           # 20x20 all px=15 + range (0 = full)
     ones = bin(0x01).count("1") + bin(cmd).count("1") + sum(bin(b).count("1") for b in payload)
     header = 0x01 | ((ones & 1) << 7)                      # V1 header + even parity
     block = bytes([header, cmd]) + payload                 # 203 B
